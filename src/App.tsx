@@ -7,12 +7,11 @@ import { buildReducer, initialBuild, ASC_BUDGET, SWAP_MAX, type Tag } from "./li
 import type { ParsedTree, TreeNode, VersionDiff } from "./types";
 import TreeCanvas, { type FocusTarget } from "./components/TreeCanvas";
 import SearchPanel from "./components/SearchPanel";
-import ClassPanel from "./components/ClassPanel";
 import VersionPanel from "./components/VersionPanel";
-import BuildPanel from "./components/BuildPanel";
 import Controls from "./components/Controls";
 import HoverLayer, { type HoverHandle } from "./components/HoverLayer";
-import PlannerWizard from "./components/PlannerWizard";
+import Sidebar, { type TabId } from "./components/Sidebar";
+import PassivesPane from "./components/PassivesPane";
 import NotesPanel from "./components/NotesPanel";
 import DetailsStep from "./components/steps/DetailsStep";
 import InventoryStep from "./components/steps/InventoryStep";
@@ -33,7 +32,9 @@ import { sanitizeSelection, clampBudget, MAX_IMPORT_BYTES } from "./lib/sanitize
 import { readBuildFromHash, writeBuildToHash, isEmptyBuild, type SharedBuild } from "./lib/shareLink";
 
 type Version = "1.0" | "0.5";
-const WIZARD_STEPS = ["Details", "Passives", "Skills", "Inventory"];
+// Keep in sync with --codex-w and the sheet media query in index.css.
+const CODEX_WIDTH = 384;
+const SHEET_BREAKPOINT = 900;
 
 export default function App() {
   const cameraRef = useRef(new Camera());
@@ -56,19 +57,15 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
-  // Panel visibility on mobile. Default false = "not manually opened"; CSS
-  // shows panels on desktop regardless and hides them on mobile until a
-  // `show-*` class is added by the edge toggles. This keeps the mobile default
-  // purely CSS-media-driven (no reliance on JS innerWidth).
-  const [showLeft, setShowLeft] = useState(false);
-  const [showRight, setShowRight] = useState(false);
+  // Sidebar tab, and whether the sidebar sheet is expanded on narrow screens
+  // (desktop always shows it; CSS ignores `is-open` there).
+  const [tab, setTab] = useState<TabId>("build");
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   // PoB import modal
   const [pobModalOpen, setPobModalOpen] = useState(false);
 
-  // planner mode (build wizard)
-  const [planner, setPlanner] = useState(false);
-  const [step, setStep] = useState(0);
+  // build document: name, notes, skills, gear (exported in .build files)
   const [doc, setDoc] = useState<PlannerDoc>(emptyDoc());
 
   // all selection + build-planner state in one reducer
@@ -141,11 +138,13 @@ export default function App() {
           alloc: shared.alloc,
           ascAlloc: shared.ascAlloc,
         });
+        if (shared.selectedClass != null) setTab("passives");
         const t = shared.version === "1.0" ? t05 : t04;
         const start = shared.selectedClass != null ? t.classStart.get(shared.selectedClass) : null;
         if (start) {
           nonce.current++;
-          setFocusTarget({ x: start.x, y: start.y, zoom: 0.3, nonce: nonce.current });
+          const covered = window.innerWidth > SHEET_BREAKPOINT ? CODEX_WIDTH : 0;
+          setFocusTarget({ x: start.x - covered / 2 / 0.3, y: start.y, zoom: 0.3, nonce: nonce.current });
         }
       }
       hashRestored.current = true;
@@ -179,16 +178,21 @@ export default function App() {
   }, [tree, query, selectedClass]);
 
   // ---- navigation ----
+  // The canvas spans the whole window but the docked sidebar covers its left
+  // edge on desktop, so aim at the centre of the part you can actually see.
   const goTo = useCallback((x: number, y: number, zoom?: number) => {
     nonce.current++;
-    setFocusTarget({ x, y, zoom, nonce: nonce.current });
+    const covered = window.innerWidth > SHEET_BREAKPOINT ? CODEX_WIDTH : 0;
+    const z = zoom ?? cameraRef.current.zoom;
+    setFocusTarget({ x: x - covered / 2 / z, y, zoom, nonce: nonce.current });
   }, []);
 
   const resetView = useCallback(() => {
     const cam = cameraRef.current;
     const b = trees.current?.[version]?.bounds;
     if (!b) return;
-    const fit = Math.min(cam.vw / (b.maxX - b.minX), cam.vh / (b.maxY - b.minY)) * 0.92;
+    const visW = cam.vw - (window.innerWidth > SHEET_BREAKPOINT ? CODEX_WIDTH : 0);
+    const fit = Math.min(visW / (b.maxX - b.minX), cam.vh / (b.maxY - b.minY)) * 0.92;
     goTo((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, fit);
   }, [version, goTo]);
 
@@ -208,8 +212,11 @@ export default function App() {
       dispatch({ type: "selectAsc", id });
       const t = trees.current?.[version];
       if (id && t) {
+        // Frame the whole wheel (its background art), not just the start node.
+        const bg = t.ascBackgrounds.find((b) => b.ascId === id);
         const start = t.ascStart.get(id);
-        if (start) goTo(start.x, start.y, 0.4);
+        if (bg) goTo(bg.cx, bg.cy, 0.26);
+        else if (start) goTo(start.x, start.y, 0.4);
       }
     },
     [version, goTo]
@@ -262,47 +269,25 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Escape clears search and focus only; it never touches the build.
       if (e.key === "Escape") {
         setQuery("");
         setFocusKey(null);
-        dispatch({ type: "selectClass", idx: null });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // ---- planner ----
-  const enterPlanner = useCallback(() => {
+  // ---- build actions ----
+  const startOver = useCallback(() => {
     dispatch({ type: "load", selectedClass: null, selectedAsc: null, alloc: new Map(), ascAlloc: new Set() });
     setDoc(emptyDoc());
-    setStep(0);
-    setPlanner(true);
-  }, []);
-
-  const exitPlanner = useCallback(() => setPlanner(false), []);
-
-  // Edit an already-loaded build (e.g. just imported) in the planner wizard.
-  const editBuild = useCallback(() => {
-    setStep(0);
-    setPlanner(true);
-  }, []);
+    setTab("build");
+    resetView();
+  }, [resetView]);
 
   const triggerImport = useCallback(() => setPobModalOpen(true), []);
-
-  // Entering the Passives step: focus the class start so allocation can begin.
-  const goToStep = useCallback(
-    (s: number) => {
-      setStep(s);
-      if (s === 1) {
-        const t = trees.current?.[version];
-        const start = selectedClass != null && t ? t.classStart.get(selectedClass) : null;
-        if (start) goTo(start.x, start.y, 0.42);
-        else resetView();
-      }
-    },
-    [version, selectedClass, goTo, resetView]
-  );
 
   const setDocField = useCallback((field: "name" | "author" | "description", value: string) => {
     setDoc((d) => ({ ...d, [field]: value }));
@@ -330,6 +315,7 @@ export default function App() {
         ascAlloc: parsed.ascAlloc,
       });
       setDoc(parsed.doc);
+      setTab(parsed.selectedClass != null ? "passives" : "build");
       const start = parsed.selectedClass != null ? t.classStart.get(parsed.selectedClass) : null;
       if (start) goTo(start.x, start.y, 0.3);
       else resetView();
@@ -470,9 +456,9 @@ export default function App() {
       <div className="app">
         <div className="loader">
           <div className="loader__ring" />
-          <div className="loader__brand">Passive Skill Tree</div>
+          <div className="loader__brand">Build Planner</div>
           <div className="loader__label">
-            {progress >= 1 ? "Awakening the tree…" : "Drawing the passive tree"}
+            {progress >= 1 ? "Placing passives…" : "Loading the passive tree"}
           </div>
           <div className="loader__bar">
             <div className="loader__fill" style={{ width: `${Math.round(progress * 100)}%` }} />
@@ -483,12 +469,58 @@ export default function App() {
     );
   }
 
+  const ascName =
+    selectedAsc && selectedClass != null && tree
+      ? tree.classes[selectedClass].ascendancies.find((a) => a && a.id === selectedAsc)?.name
+      : undefined;
+
+  const panes: Record<TabId, React.ReactNode> = {
+    build: (
+      <DetailsStep
+        author={doc.author}
+        description={doc.description}
+        setField={setDocField}
+        classes={tree.classes}
+        selectedClass={selectedClass}
+        selectedAsc={selectedAsc}
+        newAscIds={newAscIds}
+        onSelectClass={selectClass}
+        onSelectAsc={selectAsc}
+        hasAllocations={alloc.size > 0}
+      />
+    ),
+    passives: (
+      <PassivesPane
+        hasClass={selectedClass != null}
+        mode={mode}
+        setMode={setMode}
+        baseBudget={baseBudget}
+        bonus={bonus}
+        setBaseBudget={setBaseBudget}
+        onClearPassives={clearBuild}
+        canClear={alloc.size > 0 || ascAlloc.size > 0}
+        onChooseClass={() => setTab("build")}
+        search={
+          <SearchPanel
+            query={query}
+            setQuery={setQuery}
+            results={results}
+            total={results.length}
+            diff={diff}
+            diffOn={diffOn}
+            onPick={pickSearch}
+            overrides={activeOverrides}
+          />
+        }
+      />
+    ),
+    skills: <SkillsStep skills={doc.skills} setSkills={setSkills} version={version} />,
+    gear: <InventoryStep inventory={doc.inventory} setInventory={setInventory} selectedAsc={selectedAsc} />,
+    notes: <NotesPanel nodes={notesNodes} notes={doc.notes} setNote={setNote} />,
+  };
+
   return (
-    <div
-      className={
-        "app" + (showLeft ? " show-left" : "") + (showRight ? " show-right" : "") + (planner ? " planner" : "")
-      }
-    >
+    <div className="app">
       <TreeCanvas
         tree={tree}
         atlases={atlases}
@@ -513,132 +545,31 @@ export default function App() {
         onPick={handleNodeClick}
       />
 
-      {planner ? (
-        <>
-          <PlannerWizard
-            steps={WIZARD_STEPS}
-            step={step}
-            setStep={goToStep}
-            onExport={onExport}
-            onExit={exitPlanner}
-          />
-          {step === 0 && (
-            <DetailsStep
-              name={doc.name}
-              author={doc.author}
-              description={doc.description}
-              setField={setDocField}
-              classes={tree.classes}
-              selectedClass={selectedClass}
-              selectedAsc={selectedAsc}
-              newAscIds={newAscIds}
-              onSelectClass={selectClass}
-              onSelectAsc={selectAsc}
-            />
-          )}
-          {step === 1 && (
-            <>
-              <SearchPanel
-                query={query}
-                setQuery={setQuery}
-                results={results}
-                total={results.length}
-                diff={diff}
-                diffOn={diffOn}
-                onPick={pickSearch}
-                overrides={activeOverrides}
-              />
-              <BuildPanel
-                hasClass={selectedClass != null}
-                mainUsed={alloc.size}
-                budget={baseBudget + bonus}
-                bonus={bonus}
-                ascUsed={ascUsed}
-                ascBudget={ASC_BUDGET}
-                mode={mode}
-                set1={setCounts[0]}
-                set2={setCounts[1]}
-                swapMax={SWAP_MAX}
-                setMode={setMode}
-                setBaseBudget={setBaseBudget}
-                onClear={clearBuild}
-                onShare={copyShareLink}
-              />
-              <NotesPanel nodes={notesNodes} notes={doc.notes} setNote={setNote} />
-            </>
-          )}
-          {step === 2 && <SkillsStep skills={doc.skills} setSkills={setSkills} version={version} />}
-          {step === 3 && (
-            <InventoryStep
-              inventory={doc.inventory}
-              setInventory={setInventory}
-              selectedAsc={selectedAsc}
-            />
-          )}
-        </>
-      ) : (
-        <>
-          <SearchPanel
-            query={query}
-            setQuery={setQuery}
-            results={results}
-            total={results.length}
-            diff={diff}
-            diffOn={diffOn}
-            onPick={pickSearch}
-            overrides={activeOverrides}
-          />
-          <VersionPanel
-            version={version}
-            setVersion={setVersion}
-            diffOn={diffOn}
-            setDiffOn={toggleDiff}
-            diff={diff}
-          />
-          <BuildPanel
-            hasClass={selectedClass != null}
-            mainUsed={alloc.size}
-            budget={baseBudget + bonus}
-            bonus={bonus}
-            ascUsed={ascUsed}
-            ascBudget={ASC_BUDGET}
-            mode={mode}
-            set1={setCounts[0]}
-            set2={setCounts[1]}
-            swapMax={SWAP_MAX}
-            setMode={setMode}
-            setBaseBudget={setBaseBudget}
-            onClear={clearBuild}
-            onShare={copyShareLink}
-          />
-          <ClassPanel
-            classes={tree.classes}
-            selectedClass={selectedClass}
-            selectedAsc={selectedAsc}
-            newAscIds={newAscIds}
-            onSelectClass={selectClass}
-            onSelectAsc={selectAsc}
-            onNewBuild={enterPlanner}
-            onImport={triggerImport}
-            onEdit={editBuild}
-            canEdit={selectedClass != null || alloc.size > 0}
-          />
-          <button
-            className="edge-toggle left"
-            onClick={() => setShowLeft((v) => !v)}
-            aria-label="Toggle search and class panels"
-          >
-            {showLeft ? "‹" : "›"}
-          </button>
-          <button
-            className="edge-toggle right"
-            onClick={() => setShowRight((v) => !v)}
-            aria-label="Toggle version panel"
-          >
-            {showRight ? "›" : "‹"}
-          </button>
-        </>
-      )}
+      <Sidebar
+        name={doc.name}
+        setName={(v) => setDocField("name", v)}
+        lineage={{ cls: className, asc: ascName }}
+        mainUsed={alloc.size}
+        budget={baseBudget + bonus}
+        ascUsed={ascUsed}
+        ascBudget={ASC_BUDGET}
+        set1={setCounts[0]}
+        set2={setCounts[1]}
+        swapMax={SWAP_MAX}
+        noteCount={notedKeys.size}
+        tab={tab}
+        setTab={setTab}
+        open={sheetOpen}
+        setOpen={setSheetOpen}
+        onShare={copyShareLink}
+        onExport={onExport}
+        onImport={triggerImport}
+        onStartOver={startOver}
+        canExport={selectedClass != null}
+        panes={panes}
+      />
+
+      <VersionPanel version={version} setVersion={setVersion} diffOn={diffOn} setDiffOn={toggleDiff} diff={diff} />
 
       <Controls camera={cameraRef.current} onReset={resetView} />
 

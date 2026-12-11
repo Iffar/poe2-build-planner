@@ -30,14 +30,16 @@ const ALLOC_DOT = "#f4dca6";
 // weapon-set colours: Set I (red), Set II (green)
 const SET_COLOR: Record<1 | 2, string> = { 1: "#ec5a52", 2: "#54c46a" };
 
+// Zoomed-out dots for unallocated passives: muted stone tones, as in-game,
+// so allocated (bright) paths read clearly against the rest.
 const DOT: Record<NodeKind, { color: string; r: number }> = {
-  keystone: { color: "#e0913f", r: 60 },
-  notable: { color: "#d9c184", r: 44 },
-  ascNotable: { color: "#c9a9e0", r: 44 },
-  ascStart: { color: "#cbb27a", r: 40 },
-  jewel: { color: "#5fd6cd", r: 38 },
-  ascNormal: { color: "#8b86a8", r: 26 },
-  small: { color: "#8f8a76", r: 24 },
+  keystone: { color: "#b07a44", r: 60 },
+  notable: { color: "#a8946a", r: 44 },
+  ascNotable: { color: "#9b86b3", r: 44 },
+  ascStart: { color: "#a08b62", r: 40 },
+  jewel: { color: "#5fa8a2", r: 38 },
+  ascNormal: { color: "#6e6a80", r: 26 },
+  small: { color: "#6f6a5c", r: 24 },
   mastery: { color: "#c8a35a", r: 34 },
 };
 
@@ -220,10 +222,11 @@ export function renderTree(
     addSeg(p, fx, fy, tx, ty, e.arc, odx, ody);
   }
   ctx.lineCap = "round";
-  ctx.strokeStyle = "rgba(166,138,82,0.7)";
-  ctx.lineWidth = cssPx(1.5);
+  // Unallocated connectors: dull iron, like the in-game tree's unlit paths.
+  ctx.strokeStyle = "rgb(112,98,76)";
+  ctx.lineWidth = cssPx(1.75);
   for (const [al, path] of edgeBuckets) {
-    ctx.globalAlpha = al * 0.62;
+    ctx.globalAlpha = al * 0.7;
     ctx.stroke(path);
   }
   ctx.globalAlpha = 1;
@@ -324,7 +327,12 @@ export function renderTree(
         ov?.icon && set.skills.has(`normalActive:${ov.icon}`)
           ? `normalActive:${ov.icon}`
           : resolveIconKey(set, n);
-      if (ik) set.skills.drawCentered(ctx, ik, px, py);
+      if (ik) {
+        // Unallocated passives use the game's desaturated "inactive" icon art.
+        const dim = allocated ? null : ik.replace("Active:", "Inactive:");
+        if (dim && set.skillsDisabled.has(dim)) set.skillsDisabled.drawCentered(ctx, dim, px, py);
+        else set.skills.drawCentered(ctx, ik, px, py);
+      }
       const fk = allocated ? FRAME_ALLOCATED[n.kind] ?? frameKey : frameKey;
       if (fk) set.frame.drawCentered(ctx, fk, px, py);
       ctx.globalAlpha = 1;

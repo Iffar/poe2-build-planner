@@ -84,17 +84,17 @@ export default function PobImportModal({ open, onClose, onPobString, onFile }: P
           {/* modal */}
           <div className="pob-modal-wrap">
           <motion.div
-            className="pob-modal panel"
+            className="pob-modal"
             initial={{ opacity: 0, y: -12, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.97 }}
             transition={{ duration: 0.2 }}
             role="dialog"
             aria-modal="true"
-            aria-label="Import Build"
+            aria-label="Import a build"
           >
             <div className="pob-modal__header">
-              <span className="pob-modal__title">Import Build</span>
+              <span className="pob-modal__title">Import a build</span>
               <button className="pob-modal__close" onClick={handleClose} disabled={loading} aria-label="Close">
                 ✕
               </button>
@@ -128,7 +128,7 @@ export default function PobImportModal({ open, onClose, onPobString, onFile }: P
 
             <div className="pob-modal__actions">
               <button
-                className="ca-btn primary"
+                className="btn btn--primary"
                 onClick={handleDecode}
                 disabled={!isPob || loading}
               >
@@ -138,7 +138,7 @@ export default function PobImportModal({ open, onClose, onPobString, onFile }: P
               <span className="pob-modal__divider">or</span>
 
               <button
-                className="ca-btn"
+                className="btn"
                 onClick={() => fileRef.current?.click()}
                 disabled={loading}
               >

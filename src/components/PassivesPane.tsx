@@ -1,0 +1,77 @@
+import { memo, type ReactNode } from "react";
+import type { Tag } from "../lib/buildState";
+
+interface Props {
+  hasClass: boolean;
+  mode: Tag;
+  setMode: (m: Tag) => void;
+  baseBudget: number;
+  bonus: number;
+  setBaseBudget: (n: number) => void;
+  onClearPassives: () => void;
+  canClear: boolean;
+  onChooseClass: () => void;
+  search: ReactNode;
+}
+
+const MODES: { m: Tag; label: string; hint: string }[] = [
+  { m: 0, label: "Both sets", hint: "Clicks allocate passives used by both weapon sets" },
+  { m: 1, label: "Set I", hint: "Clicks allocate weapon set I passives (red)" },
+  { m: 2, label: "Set II", hint: "Clicks allocate weapon set II passives (green)" },
+];
+
+function PassivesPane(p: Props) {
+  return (
+    <div className="pane">
+      {!p.hasClass && (
+        <div className="pane__callout">
+          <p>Passives connect outward from your class's starting point, so pick a class first.</p>
+          <button className="btn btn--primary" onClick={p.onChooseClass}>
+            Choose a class
+          </button>
+        </div>
+      )}
+
+      {p.hasClass && (
+        <>
+          <h3 className="pane__heading">Allocate to</h3>
+          <div className="seg" role="radiogroup" aria-label="Allocate to">
+            {MODES.map(({ m, label, hint }) => (
+              <button
+                key={m}
+                role="radio"
+                aria-checked={p.mode === m}
+                className={"seg__opt seg__opt--" + m + (p.mode === m ? " is-on" : "")}
+                onClick={() => p.setMode(m)}
+                title={hint}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="pane__row">
+            <label className="inline-field">
+              <span>Points from levels and quests</span>
+              <input
+                type="number"
+                min={0}
+                value={p.baseBudget}
+                onChange={(e) => p.setBaseBudget(Math.max(0, parseInt(e.target.value || "0", 10)))}
+              />
+            </label>
+            {p.bonus > 0 && <span className="pane__note">+{p.bonus} from passives</span>}
+          </div>
+          <button className="btn btn--quiet btn--small" onClick={p.onClearPassives} disabled={!p.canClear}>
+            Unallocate all passives
+          </button>
+        </>
+      )}
+
+      <h3 className="pane__heading">Find on tree</h3>
+      {p.search}
+    </div>
+  );
+}
+
+export default memo(PassivesPane);

@@ -17,8 +17,8 @@ interface Props {
 const DIFF_LABEL: Record<string, string> = {
   added: "New in 1.0",
   removed: "Removed in 1.0",
-  stats: "Reworked in 0.5",
-  renamed: "Renamed in 0.5",
+  stats: "Reworked in 1.0",
+  renamed: "Renamed in 1.0",
 };
 
 export default function Tooltip({ node, x, y, diff, diffOn, override, className, note }: Props) {

@@ -24,8 +24,7 @@ function SkillsStep({ skills, setSkills }: Props) {
     patch(i, (s) => ({ ...s, supports: (s.supports ?? []).filter((_, k) => k !== j) }));
 
   return (
-    <div className="panel step step--skills">
-      <div className="step__title">Skills</div>
+    <div className="pane pane--skills">
       <datalist id="poedb-skills">
         {db.skillGems.map((g) => (
           <option key={g} value={g} />
@@ -122,11 +121,11 @@ function SkillsStep({ skills, setSkills }: Props) {
         ))}
       </div>
 
-      <button className="step__add" onClick={addSkill}>
+      <button className="btn btn--small step__add" onClick={addSkill}>
         + Add skill
       </button>
       {db.skillGems.length === 0 && (
-        <p className="step__hint">Gem autocomplete unavailable — type names freely.</p>
+        <p className="pane__hint">Gem autocomplete unavailable — type names freely.</p>
       )}
     </div>
   );

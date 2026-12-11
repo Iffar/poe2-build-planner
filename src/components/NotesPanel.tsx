@@ -20,8 +20,7 @@ function NotesPanel({ nodes, notes, setNote }: Props) {
   const shown = tab === "asc" ? asc : main;
 
   return (
-    <div className="panel notes-panel">
-      <div className="panel__title">Passive Notes</div>
+    <div className="pane pane--notes">
       <div className="notes-tabs">
         <button className={tab === "asc" ? "active" : ""} onClick={() => setTab("asc")}>
           Ascendancy <span className="notes-tabs__n">{asc.length}</span>
@@ -32,10 +31,10 @@ function NotesPanel({ nodes, notes, setNote }: Props) {
       </div>
 
       {shown.length === 0 ? (
-        <p className="step__hint">
+        <p className="pane__hint">
           {tab === "asc"
-            ? "Allocate ascendancy notables to annotate them."
-            : "Allocate notables or keystones to annotate them."}
+            ? "Notes attach to allocated ascendancy notables. Allocate one and it appears here."
+            : "Notes attach to allocated notables and keystones. Allocate one and it appears here."}
         </p>
       ) : (
         <div className="notes-list">
