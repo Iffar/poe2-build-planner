@@ -261,10 +261,9 @@ export default function App() {
       const t = trees.current?.[version];
       if (id && t) {
         // Frame the whole wheel (its background art), not just the start node.
-        const bg = t.ascBackgrounds.find((b) => b.ascId === id);
-        const start = t.ascStart.get(id);
-        if (bg) goTo(bg.cx, bg.cy, 0.26);
-        else if (start) goTo(start.x, start.y, 0.4);
+        // It is drawn in the tree's centre (see ascOffset).
+        const c = treeCentre(t);
+        goTo(c.x, c.y, 0.26);
       }
     },
     [version, goTo]
@@ -273,9 +272,11 @@ export default function App() {
   const pickSearch = useCallback(
     (n: TreeNode) => {
       setFocusKey(n.key);
-      goTo(n.x, n.y, 0.6);
+      const t = trees.current?.[version];
+      const off = t && n.ascendancyId && n.ascendancyId === selectedAsc ? ascCentreOffset(t, n.ascendancyId) : null;
+      goTo(n.x + (off?.dx ?? 0), n.y + (off?.dy ?? 0), 0.6);
     },
-    [goTo]
+    [goTo, version, selectedAsc]
   );
 
   const setVersion = useCallback((v: Version) => setVersionState(v), []);
@@ -528,8 +529,8 @@ export default function App() {
     return m;
   }, [alloc]);
 
-  // Ascendancies render in place at the tree's edge (no centre relocation).
-  const ascOffset = null;
+  // The selected ascendancy is drawn in the empty centre of the tree, as in game.
+  const ascOffset = useMemo(() => (tree && selectedAsc ? ascCentreOffset(tree, selectedAsc) : null), [tree, selectedAsc]);
 
   const bonus = useMemo(() => {
     if (!tree) return 0;
@@ -935,6 +936,28 @@ export default function App() {
 }
 
 const EMPTY_SET: Set<string> = new Set();
+
+/** The empty middle of the tree: the centroid of the class start nodes. */
+function treeCentre(t: ParsedTree): { x: number; y: number } {
+  let x = 0;
+  let y = 0;
+  let n = 0;
+  t.classStart.forEach((s) => {
+    x += s.x;
+    y += s.y;
+    n++;
+  });
+  return n ? { x: x / n, y: y / n } : { x: 0, y: 0 };
+}
+
+/** Shift that moves an ascendancy's wheel (its art, else its start node) to the tree centre. */
+function ascCentreOffset(t: ParsedTree, ascId: string): { dx: number; dy: number } | null {
+  const bg = t.ascBackgrounds.find((b) => b.ascId === ascId);
+  const anchor = bg ? { x: bg.cx, y: bg.cy } : t.ascStart.get(ascId);
+  if (!anchor) return null;
+  const c = treeCentre(t);
+  return { dx: c.x - anchor.x, dy: c.y - anchor.y };
+}
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 function rank(kind: string): number {
