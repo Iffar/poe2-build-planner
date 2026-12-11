@@ -170,8 +170,9 @@ export function renderTree(
   const ascPrefix = opts.ascPrefixForClass;
   const alphaFor = (n: TreeNode): number => {
     if (dimAsc) {
-      if (n.ascendancyId === opts.selectedAsc) return 1;
-      return n.ascendancyId ? 0.08 : 0.22;
+      // The chosen ascendancy sits in the tree's centre; the others are hidden.
+      if (!n.ascendancyId || n.ascendancyId === opts.selectedAsc) return 1;
+      return 0;
     }
     if (ascPrefix && n.ascendancyId && !n.ascendancyId.startsWith(ascPrefix)) return 0.12;
     return 1;
@@ -644,6 +645,7 @@ export function pickNode(
   let bestD = Infinity;
   for (const n of tree.nodeList) {
     if (n.kind === "mastery") continue;
+    if (selAsc && n.ascendancyId && n.ascendancyId !== selAsc) continue; // hidden
     const nx = off && n.ascendancyId === selAsc ? n.x + off.dx : n.x;
     const ny = off && n.ascendancyId === selAsc ? n.y + off.dy : n.y;
     const rr = nodeWorldRadius(n);
