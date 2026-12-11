@@ -31,6 +31,9 @@ const cspMeta = (): Plugin => ({
 export default defineConfig(({ command }) => ({
   base: command === "build" ? "/poe2-build-planner/" : "/",
   plugins: [react(), cspMeta()],
+  // Stamped onto data URLs so a new deploy never pairs new code with a
+  // browser-cached copy of last deploy's gems.json (Pages caches 10 min).
+  define: { __BUILD_ID__: JSON.stringify(Date.now().toString(36)) },
   server: {
     // Localhost only: the Vite 5 dev server has known file-read issues, so
     // don't expose it to the LAN by default. Use `npm run dev -- --host` to opt in.

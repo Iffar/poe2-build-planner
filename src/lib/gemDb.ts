@@ -55,32 +55,56 @@ export interface ItemDb {
 }
 
 const base = () => import.meta.env.BASE_URL;
-export const gemIconUrl = () => `${base()}assets/gem-icons.png`;
+const v = `?v=${__BUILD_ID__}`;
+export const gemIconUrl = () => `${base()}assets/gem-icons.png${v}`;
+
+// Fill fields older data files lack, so a stale cached gems.json can't
+// empty the bench or crash it.
+const fixActive = (g: Partial<ActiveGem> & { name: string }): ActiveGem => {
+  const tags = g.tags ?? [];
+  const tier = g.tier ?? 0;
+  return {
+    attr: "none",
+    type: "",
+    desc: "",
+    weapon: "",
+    types: [],
+    icon: -1,
+    spirit: 0,
+    ...g,
+    tags,
+    tier,
+    tables: g.tables ?? [],
+    kind: g.kind ?? ((tier > 0 ? tier % 2 === 0 : tags.includes("Persistent")) ? "spirit" : "skill"),
+  };
+};
+const fixSupport = (g: SupportGem): SupportGem => ({ ...g, tags: g.tags ?? [], tables: g.tables ?? [], require: g.require ?? [], exclude: g.exclude ?? [] });
 
 let gemP: Promise<GemDb | null> | null = null;
 let itemP: Promise<ItemDb | null> | null = null;
 
 function loadGems(): Promise<GemDb | null> {
-  gemP ??= fetch(`${base()}data/gems.json`)
+  gemP ??= fetch(`${base()}data/gems.json${v}`)
     .then((r) => (r.ok ? r.json() : null))
-    .then((j): GemDb | null =>
-      j
-        ? {
-            iconSize: j.iconSize,
-            iconCols: j.iconCols,
-            actives: j.actives,
-            supports: j.supports,
-            activeByName: new Map<string, ActiveGem>(j.actives.map((g: ActiveGem) => [g.name.toLowerCase(), g])),
-            supportByName: new Map<string, SupportGem>(j.supports.map((g: SupportGem) => [g.name.toLowerCase(), g])),
-          }
-        : null
-    )
+    .then((j): GemDb | null => {
+      if (!j) return null;
+      const actives: ActiveGem[] = j.actives.map(fixActive);
+      const supports: SupportGem[] = j.supports.map(fixSupport);
+      return {
+        iconSize: j.iconSize,
+        iconCols: j.iconCols,
+        actives,
+        supports,
+        activeByName: new Map<string, ActiveGem>(actives.map((g) => [g.name.toLowerCase(), g])),
+        supportByName: new Map<string, SupportGem>(supports.map((g) => [g.name.toLowerCase(), g])),
+      };
+    })
     .catch(() => null);
   return gemP!;
 }
 
 function loadItems(): Promise<ItemDb | null> {
-  itemP ??= fetch(`${base()}data/uniques.json`)
+  itemP ??= fetch(`${base()}data/uniques.json${v}`)
     .then((r) => (r.ok ? r.json() : null))
     .then((j): ItemDb | null =>
       j ? { uniques: j.uniques, byName: new Map<string, UniqueItem>(j.uniques.map((u: UniqueItem) => [u.name.toLowerCase(), u])) } : null
