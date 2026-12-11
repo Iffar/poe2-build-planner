@@ -43,8 +43,7 @@ function InventoryStep({ inventory, setInventory, selectedAsc }: Props) {
   };
 
   return (
-    <div className="panel step step--inv">
-      <div className="step__title">Inventory</div>
+    <div className="pane pane--inv">
       <datalist id="poedb-uniques">
         {db.uniques.map((u) => (
           <option key={u} value={u} />
@@ -99,7 +98,7 @@ function InventoryStep({ inventory, setInventory, selectedAsc }: Props) {
       </div>
 
       {db.uniques.length === 0 && (
-        <p className="step__hint">Item autocomplete unavailable — type names freely.</p>
+        <p className="pane__hint">Item autocomplete unavailable — type names freely.</p>
       )}
     </div>
   );

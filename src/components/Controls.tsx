@@ -19,7 +19,7 @@ function Controls({ camera, onReset }: Props) {
     camera.zoomAt(factor, window.innerWidth / 2, window.innerHeight / 2);
 
   return (
-    <div className="panel controls">
+    <div className="controls">
       <button title="Zoom in" onClick={() => z(1.3)}>
         +
       </button>

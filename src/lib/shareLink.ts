@@ -115,7 +115,12 @@ export function readBuildFromHash(hash = window.location.hash): SharedBuild | nu
 export function writeBuildToHash(b: SharedBuild | null): void {
   const url = new URL(window.location.href);
   url.hash = b ? `${HASH_KEY}=${encodeBuild(b)}` : "";
-  window.history.replaceState(null, "", url.toString());
+  try {
+    window.history.replaceState(null, "", url.toString());
+  } catch {
+    // Some embedded/sandboxed frames refuse history writes; the build still
+    // works, it just can't be mirrored into the address bar there.
+  }
 }
 
 export function isEmptyBuild(b: SharedBuild): boolean {

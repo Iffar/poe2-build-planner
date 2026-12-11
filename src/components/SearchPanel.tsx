@@ -1,5 +1,4 @@
 import { memo } from "react";
-import { motion } from "framer-motion";
 import type { TreeNode, VersionDiff, NodeOverride } from "../types";
 import { KIND_LABEL, cleanStat } from "../lib/text";
 import { DIFF_COLORS } from "../lib/diff";
@@ -26,13 +25,8 @@ const KIND_COLOR: Record<string, string> = {
 
 function SearchPanel({ query, setQuery, results, total, diff, diffOn, onPick, overrides }: Props) {
   return (
-    <motion.div
-      className="panel search"
-      initial={{ opacity: 0, y: -16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, delay: 0.1 }}
-    >
-      <div className="search__field">
+    <div className="find">
+      <div className="find__field">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <circle cx="11" cy="11" r="7" />
           <line x1="21" y1="21" x2="16.65" y2="16.65" />
@@ -40,15 +34,16 @@ function SearchPanel({ query, setQuery, results, total, diff, diffOn, onPick, ov
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search passives, notables, keystones…"
+          placeholder="Find a passive by name or stat"
+          aria-label="Find a passive"
           autoComplete="off"
           spellCheck={false}
         />
-        {query && <span className="search__count">{total}</span>}
+        {query && <span className="find__count">{total}</span>}
       </div>
 
       {query && results.length > 0 && (
-        <div className="search__results">
+        <div className="find__results">
           {results.map((n) => {
             const d = diffOn ? diff?.byKey.get(n.key) : undefined;
             const dot = d ? DIFF_COLORS[d.status] : KIND_COLOR[n.kind] || "var(--ink-faint)";
@@ -61,26 +56,24 @@ function SearchPanel({ query, setQuery, results, total, diff, diffOn, onPick, ov
             const hit = stats.find((s) => s.toLowerCase().includes(q)) ?? stats[0];
             const desc = hit ? cleanStat(hit).split("\n")[0] : "";
             return (
-              <div className="search__row" key={n.key} onClick={() => onPick(n)}>
-                <span className="search__dot" style={{ background: dot, boxShadow: `0 0 6px ${dot}` }} />
-                <span className="search__row-body">
-                  <span className="search__row-head">
-                    <span className="search__row-name">{name}</span>
-                    <span className="search__row-kind">{KIND_LABEL[n.kind]}</span>
+              <button className="find__row" key={n.key} onClick={() => onPick(n)}>
+                <span className="find__dot" style={{ background: dot, boxShadow: `0 0 6px ${dot}` }} />
+                <span className="find__row-body">
+                  <span className="find__row-head">
+                    <span className="find__row-name">{name}</span>
+                    <span className="find__row-kind">{KIND_LABEL[n.kind]}</span>
                   </span>
-                  {desc && <span className="search__row-desc">{desc}</span>}
+                  {desc && <span className="find__row-desc">{desc}</span>}
                 </span>
-              </div>
+              </button>
             );
           })}
         </div>
       )}
       {query && results.length === 0 && (
-        <div className="search__results" style={{ color: "var(--ink-faint)", padding: "8px" }}>
-          No matches.
-        </div>
+        <p className="pane__hint">Nothing on the tree mentions “{query.trim()}”. Try a shorter word, like “armour” or “crit”.</p>
       )}
-    </motion.div>
+    </div>
   );
 }
 

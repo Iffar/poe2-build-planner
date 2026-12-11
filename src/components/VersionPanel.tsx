@@ -1,5 +1,4 @@
 import { memo } from "react";
-import { motion } from "framer-motion";
 import type { VersionDiff } from "../types";
 import { DIFF_COLORS } from "../lib/diff";
 
@@ -11,63 +10,56 @@ interface Props {
   diff: VersionDiff | null;
 }
 
+/** Compact top-right cluster: tree patch + "what changed" overlay. */
 function VersionPanel({ version, setVersion, diffOn, setDiffOn, diff }: Props) {
   const c = diff?.counts;
+  const rows = c
+    ? ([
+        ["added", "New", c.added],
+        ["stats", "Reworked", c.stats],
+        ["renamed", "Renamed", c.renamed],
+        ["removed", "Removed", c.removed],
+        ["moved", "Moved", c.moved],
+      ] as const)
+    : [];
   return (
-    <motion.div
-      className="panel version"
-      initial={{ opacity: 0, y: -16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, delay: 0.15 }}
-    >
-      <div className="panel__title">Tree Version</div>
-      <div className="seg">
-        <button className={version === "0.5" ? "active" : ""} onClick={() => setVersion("0.5")}>
-          0.5.5
-        </button>
-        <button className={version === "1.0" ? "active" : ""} onClick={() => setVersion("1.0")}>
-          1.0.0
-        </button>
-      </div>
-
-      <div className="toggle" onClick={() => setDiffOn(!diffOn)}>
-        <div>
-          <div className="toggle__label">Highlight 1.0 changes</div>
-          <div className="toggle__hint">Overlay what changed since 0.5</div>
+    <div className="patch">
+      <div className="patch__bar">
+        <div className="seg seg--tight" role="radiogroup" aria-label="Tree patch">
+          {(["0.5", "1.0"] as const).map((v) => (
+            <button
+              key={v}
+              role="radio"
+              aria-checked={version === v}
+              className={"seg__opt" + (version === v ? " is-on" : "")}
+              onClick={() => setVersion(v)}
+            >
+              {v === "1.0" ? "Patch 1.0" : "0.5"}
+            </button>
+          ))}
         </div>
-        <div className={"switch" + (diffOn ? " on" : "")} />
+        <button
+          className={"chip" + (diffOn ? " is-on" : "")}
+          aria-pressed={diffOn}
+          onClick={() => setDiffOn(!diffOn)}
+          title="Ring every passive that changed since 0.5"
+        >
+          <span className="chip__lamp" />
+          Show changes
+        </button>
       </div>
-
       {diffOn && c && (
-        <motion.div className="legend" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-          <div className="legend__row">
-            <span className="legend__swatch" style={{ background: DIFF_COLORS.added, color: DIFF_COLORS.added }} />
-            New passive / notable
-            <span className="legend__count">{c.added}</span>
-          </div>
-          <div className="legend__row">
-            <span className="legend__swatch" style={{ background: DIFF_COLORS.stats, color: DIFF_COLORS.stats }} />
-            Reworked stats
-            <span className="legend__count">{c.stats}</span>
-          </div>
-          <div className="legend__row">
-            <span className="legend__swatch" style={{ background: DIFF_COLORS.renamed, color: DIFF_COLORS.renamed }} />
-            Renamed
-            <span className="legend__count">{c.renamed}</span>
-          </div>
-          <div className="legend__row">
-            <span className="legend__swatch" style={{ background: DIFF_COLORS.removed, color: DIFF_COLORS.removed }} />
-            Removed (ghosted)
-            <span className="legend__count">{c.removed}</span>
-          </div>
-          <div className="legend__row">
-            <span className="legend__swatch" style={{ background: DIFF_COLORS.moved, color: DIFF_COLORS.moved }} />
-            Moved
-            <span className="legend__count">{c.moved}</span>
-          </div>
-        </motion.div>
+        <ul className="patch__legend">
+          {rows.map(([k, label, n]) => (
+            <li key={k}>
+              <span className="patch__swatch" style={{ color: DIFF_COLORS[k] }} />
+              {label}
+              <span className="patch__n">{n}</span>
+            </li>
+          ))}
+        </ul>
       )}
-    </motion.div>
+    </div>
   );
 }
 
