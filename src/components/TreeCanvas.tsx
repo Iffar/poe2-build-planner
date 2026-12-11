@@ -2,7 +2,8 @@ import { memo, useEffect, useRef } from "react";
 import type { Camera } from "../lib/camera";
 import type { AtlasSet } from "../lib/atlas";
 import type { ParsedTree, TreeNode, VersionDiff, NodeOverride } from "../types";
-import { renderTree, pickNode, type RenderOpts } from "../render/draw";
+import { renderTree, renderOverlay, pickNode, type RenderOpts } from "../render/draw";
+import { TileCache } from "../render/tileCache";
 import { previewAllocation, type Tag } from "../lib/buildState";
 
 const EMPTY_KEYS: Set<string> = new Set();
@@ -42,8 +43,8 @@ function TreeCanvas(props: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const optsRef = useRef<Props>(props);
   optsRef.current = props;
-  // Any React re-render (prop/state change) schedules exactly one redraw.
-  props.camera.dirty = true;
+  // Any React re-render (prop/state change) hands the render loop a new props
+  // object, which invalidates its tile cache and schedules a redraw.
 
   const animTarget = useRef<FocusTarget | null>(null);
   const lastNonce = useRef<number>(-1);
@@ -61,6 +62,9 @@ function TreeCanvas(props: Props) {
     if (import.meta.env.DEV) (window as unknown as { __cam: typeof cam }).__cam = cam;
     let raf = 0;
     let stop = false;
+    const tiles = new TileCache();
+    let tileProps: Props | null = null;
+    let tilesPending = false;
 
     // Adaptive backing-store resolution: full DPR when zoomed in (crisp
     // sprites), reduced when zoomed out (detail is invisible, so spend ~4x
@@ -143,17 +147,25 @@ function TreeCanvas(props: Props) {
         applyDpr();
         cam.dirty = true;
       }
+      // Tree content changed (any prop change re-renders this component and
+      // hands the loop a new props object): cached tiles are stale.
+      if (p !== tileProps) {
+        tileProps = p;
+        tiles.invalidate();
+        cam.dirty = true;
+      }
       // Render only when something changed — idle frames cost nothing.
-      if (cam.dirty) {
+      if (cam.dirty || tilesPending) {
         cam.dirty = false;
         const dpr = dprRef.current;
+        const preview = previewRef.current;
         const ro: RenderOpts = {
           dpr,
           diff: p.diff,
           diffOn: p.diffOn,
           searchHits: p.searchHits,
-          focusKey: p.focusKey,
-          hoverKey: hoverKey.current,
+          focusKey: null,
+          hoverKey: null,
           selectedClass: p.selectedClass,
           selectedAsc: p.selectedAsc,
           ascPrefixForClass: p.ascPrefixForClass,
@@ -161,12 +173,36 @@ function TreeCanvas(props: Props) {
           allocated: p.allocated,
           weaponTag: p.weaponTag,
           ascOffset: p.ascOffset,
-          previewKeys: previewRef.current?.keys ?? EMPTY_KEYS,
-          previewTag: previewRef.current?.tag ?? 0,
+          previewKeys: EMPTY_KEYS,
+          previewTag: 0,
           notedKeys: p.notedKeys,
           time: t,
         };
-        renderTree(ctx, cam, p.tree, p.atlases, ro);
+        if (preview && preview.keys.size) {
+          // Hovering a node with a path preview: the dashed path is woven
+          // between edges and nodes, so draw this one directly. The pointer is
+          // still, so this is a one-off redraw, not a per-frame cost.
+          tilesPending = false;
+          renderTree(ctx, cam, p.tree, p.atlases, {
+            ...ro,
+            focusKey: p.focusKey,
+            hoverKey: hoverKey.current,
+            previewKeys: preview.keys,
+            previewTag: preview.tag,
+          });
+        } else {
+          // Static tree from cached tiles, then hover/focus rings on top.
+          tilesPending = tiles.draw(ctx, cam, dpr, t, (tctx, tcam, tdpr) =>
+            renderTree(tctx, tcam, p.tree, p.atlases, { ...ro, dpr: tdpr })
+          );
+          renderOverlay(ctx, cam, p.tree, {
+            dpr,
+            hoverKey: hoverKey.current,
+            focusKey: p.focusKey,
+            selectedAsc: p.selectedAsc,
+            ascOffset: p.ascOffset,
+          });
+        }
       }
       raf = requestAnimationFrame(loop);
     };
