@@ -32,6 +32,7 @@ export type BuildAction =
   | { type: "clickNode"; node: TreeNode; tree: ParsedTree }
   | { type: "setMode"; mode: Tag }
   | { type: "allocateKeys"; keys: string[] }
+  | { type: "pruneLocked"; tree: ParsedTree }
   | { type: "setBudget"; n: number }
   | { type: "clear" }
   | {
@@ -100,7 +101,7 @@ export function previewAllocation(
   }
 
   const rules = mainTreeRules(tree, st);
-  if (!rules || node.key === rules.startKey || st.alloc.has(node.key)) return null;
+  if (!rules || node.key === rules.startKey || st.alloc.has(node.key) || !isUnlocked(node, st)) return null;
   const m = st.mode;
   const path = pathFrom(adj, rules.sources, node.key, rules.canTraverse);
   if (!path) return null;
@@ -115,7 +116,7 @@ export function previewAllocation(
  */
 export function mainTreeRules(
   tree: ParsedTree,
-  st: Pick<BuildState, "selectedClass" | "mode" | "alloc">
+  st: Pick<BuildState, "selectedClass" | "selectedAsc" | "mode" | "alloc" | "ascAlloc">
 ): { startKey: string; sources: Set<string>; canTraverse: (k: string) => boolean } | null {
   const sk = st.selectedClass != null ? tree.classStart.get(st.selectedClass)?.key ?? null : null;
   if (!sk) return null;
@@ -126,10 +127,24 @@ export function mainTreeRules(
   });
   const canTraverse = (k: string) => {
     const t = st.alloc.get(k);
-    if (t === undefined) return !tree.nodes.get(k)?.ascendancyId;
+    if (t === undefined) {
+      const n = tree.nodes.get(k);
+      return !!n && !n.ascendancyId && isUnlocked(n, st);
+    }
     return t === 0 || t === m;
   };
   return { startKey: sk, sources, canTraverse };
+}
+
+/**
+ * Whether a passive with an unlock constraint is available: its ascendancy is
+ * selected and one of the unlocking ascendancy passives is allocated.
+ * Passives without a constraint are always available.
+ */
+export function isUnlocked(node: TreeNode, st: Pick<BuildState, "selectedAsc" | "ascAlloc">): boolean {
+  const u = node.unlock;
+  if (!u) return true;
+  return st.selectedAsc === u.ascendancy && u.nodes.some((k) => st.ascAlloc.has(k));
 }
 
 /**
@@ -180,6 +195,22 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
       const next = new Map(s.alloc);
       add.forEach((k) => next.set(k, m));
       return { ...s, alloc: next };
+    }
+    case "pruneLocked": {
+      // Drop passives whose unlock (e.g. Oracle's The Unseen Path) is gone,
+      // and anything that only connected through them.
+      const sk = s.selectedClass != null ? a.tree.classStart.get(s.selectedClass)?.key ?? null : null;
+      if (!sk) return s;
+      const next = new Map(s.alloc);
+      let changed = false;
+      for (const k of s.alloc.keys()) {
+        const n = a.tree.nodes.get(k);
+        if (n && !isUnlocked(n, s)) {
+          next.delete(k);
+          changed = true;
+        }
+      }
+      return changed ? { ...s, alloc: supported(a.tree.adjacency, next, sk) } : s;
     }
     case "clear":
       return { ...s, alloc: new Map(), ascAlloc: new Set() };
@@ -239,18 +270,9 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
       }
 
       const m = s.mode;
-      // frontier you may extend from: start + shared, plus same-set nodes
-      const sources = new Set<string>([sk]);
-      s.alloc.forEach((t, k) => {
-        if (t === 0 || t === m) sources.add(k);
-      });
-      // traversal: unallocated main nodes, shared connectors, and same-set nodes
-      const canTraverse = (k: string) => {
-        const t = s.alloc.get(k);
-        if (t === undefined) return !tree.nodes.get(k)?.ascendancyId;
-        return t === 0 || t === m;
-      };
-      const path = pathFrom(adj, sources, node.key, canTraverse);
+      if (!isUnlocked(node, s)) return s; // e.g. Oracle-only passive
+      const rules = mainTreeRules(tree, s)!;
+      const path = pathFrom(adj, rules.sources, node.key, rules.canTraverse);
       if (!path) return s;
       if (m !== 0 && tagCount(s.alloc, m) + path.length > SWAP_MAX) return s;
       const next = new Map(s.alloc);

@@ -33,6 +33,8 @@ const SET_COLOR: Record<1 | 2, string> = { 1: "#ec5a52", 2: "#54c46a" };
 // Planned route (not yet allocated) and "would be unallocated" preview.
 export const PLAN_COLOR = "#7cc4ef";
 const REMOVE_COLOR = "#b9ad98";
+// Passives revealed by an ascendancy (Oracle's The Unseen Path).
+export const UNSEEN_COLOR = "#b58cf0";
 
 // Zoomed-out dots for unallocated passives: muted stone tones, as in-game,
 // so allocated (bright) paths read clearly against the rest.
@@ -168,7 +170,13 @@ export function renderTree(
 
   const dimAsc = !!opts.selectedAsc;
   const ascPrefix = opts.ascPrefixForClass;
+  // Passives an ascendancy reveals (Oracle's Unseen Path): faded until unlocked.
+  const unlockOpen = (n: TreeNode) =>
+    !!n.unlock &&
+    opts.selectedAsc === n.unlock.ascendancy &&
+    n.unlock.nodes.some((k) => opts.allocated.has(k));
   const alphaFor = (n: TreeNode): number => {
+    if (n.unlock && !unlockOpen(n)) return 0.4;
     if (dimAsc) {
       // The chosen ascendancy sits in the tree's centre; the others are hidden.
       if (!n.ascendancyId || n.ascendancyId === opts.selectedAsc) return 1;
@@ -470,6 +478,13 @@ export function renderTree(
       const r = ringR * 1.12;
       p.moveTo(px + r, py);
       p.arc(px, py, r, 0, Math.PI * 2);
+    }
+    if (n.unlock && !allocated) {
+      const c = UNSEEN_COLOR;
+      let p = ringBuckets.get(c);
+      if (!p) ringBuckets.set(c, (p = new Path2D()));
+      p.moveTo(px + ringR, py);
+      p.arc(px, py, ringR, 0, Math.PI * 2);
     }
     const wt = opts.weaponTag.get(n.key);
     if (wt) {
