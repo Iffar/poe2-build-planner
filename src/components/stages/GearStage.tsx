@@ -3,6 +3,7 @@ import { levelParts, makeLevel, type BuildInventorySlot } from "../../lib/buildF
 import { useItemDb, type UniqueItem } from "../../lib/gemDb";
 import { SlotGlyph } from "../gems/GemArt";
 import MarkupEditor from "../MarkupEditor";
+import { matchQuery, parseQuery, QUERY_HELP } from "../../lib/query";
 
 interface Props {
   inventory: BuildInventorySlot[];
@@ -71,11 +72,11 @@ function GearStage({ inventory, setInventory, selectedAsc }: Props) {
 
   const list = useMemo(() => {
     if (!db) return [];
-    const s = q.trim().toLowerCase();
+    const query = parseQuery(q);
     // An off-hand can also hold a one-handed weapon, so list those after.
     const fits = (u: UniqueItem) => u.slot === slot.family || (slot.family === "offhand" && u.slot === "weapon");
     return db.uniques
-      .filter((u) => fits(u) && (!s || u.name.toLowerCase().includes(s) || u.base.toLowerCase().includes(s) || u.mods.some((m) => m.toLowerCase().includes(s))))
+      .filter((u) => fits(u) && matchQuery(query, `${u.name} ${u.base} ${u.mods.join(" ")}`.toLowerCase()))
       .sort((a, b) => Number(b.slot === slot.family) - Number(a.slot === slot.family));
   }, [db, slot.family, q]);
 
@@ -155,7 +156,7 @@ function GearStage({ inventory, setInventory, selectedAsc }: Props) {
 
         <h3 className="pane__heading">Uniques for this slot</h3>
         <div className="find__field">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find by name, base or mod" aria-label="Find a unique" spellCheck={false} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find by name, base or mod, e.g. life & !mana" aria-label="Find a unique" title={QUERY_HELP} spellCheck={false} />
         </div>
         <div className="uniq-list" role="listbox" aria-label="Unique items">
           {db === undefined && <p className="pane__hint">Loading uniques…</p>}

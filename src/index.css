@@ -2430,3 +2430,51 @@ textarea.note-item__input {
     font-size: 10px;
   }
 }
+
+/* type picker living inside the search bar */
+.find__type {
+  flex: none;
+  max-width: 140px;
+  margin-left: -10px;
+  padding: 0 26px 0 12px;
+  height: 40px;
+  border: 0;
+  border-right: 1px solid var(--bronze-lo);
+  background:
+    linear-gradient(45deg, transparent 50%, var(--bronze-hi) 50%) right 13px center / 5px 5px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--bronze-hi) 50%) right 9px center / 5px 5px no-repeat,
+    var(--slab-2);
+  color: var(--ember);
+  font-size: 14px;
+  appearance: none;
+  cursor: pointer;
+}
+.find__type:focus-visible {
+  outline-offset: -2px;
+}
+.find__type option {
+  background: var(--slab);
+  color: var(--vellum);
+}
+.find__clear {
+  font-size: 20px;
+  line-height: 1;
+  color: var(--ash);
+  padding: 0 2px;
+}
+.find__clear:hover {
+  color: var(--ember);
+}
+.find__help {
+  margin-top: -4px;
+  font-size: 13px;
+  color: var(--ash-lo);
+}
+.chip__n {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--ash-lo);
+}
+.chip.is-on .chip__n {
+  color: var(--bronze-hi);
+}
