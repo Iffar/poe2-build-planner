@@ -1,7 +1,7 @@
 import type { Camera } from "../lib/camera";
 import type { AtlasSet } from "../lib/atlas";
 import type { ParsedTree, TreeNode, NodeKind, VersionDiff, NodeOverride } from "../types";
-import { DIFF_COLORS } from "../lib/diff";
+import { DIFF_COLORS, type DiffKind } from "../lib/diff";
 import { edgeId } from "../lib/routePlan";
 
 const FRAME: Record<NodeKind, string | null> = {
@@ -81,6 +81,7 @@ export interface RenderOpts {
   dpr: number;
   diff: VersionDiff | null;
   diffOn: boolean;
+  diffKinds: ReadonlySet<DiffKind>; // which change categories the overlay shows
   searchHits: Set<string>;
   focusKey: string | null;
   hoverKey: string | null;
@@ -353,7 +354,8 @@ export function renderTree(
   }
 
   // ---- removed ghosts (diff overlay) — single batched path -------------
-  if (opts.diffOn && opts.diff && opts.diff.removed.length) {
+  const showKind = (k: string) => opts.diffKinds.has(k as DiffKind);
+  if (opts.diffOn && opts.diff && opts.diff.removed.length && showKind("removed")) {
     const p = new Path2D();
     for (const r of opts.diff.removed) {
       const g = r.ghost!;
@@ -373,7 +375,7 @@ export function renderTree(
 
   // nodes relocated between versions → ringed at their current position below
   const movedKeys =
-    opts.diffOn && opts.diff ? new Set<string>(opts.diff.moved.map((m) => m.key)) : null;
+    opts.diffOn && opts.diff && showKind("moved") ? new Set<string>(opts.diff.moved.map((m) => m.key)) : null;
 
   // ---- nodes -----------------------------------------------------------
   const lodCutoff = 7; // css px
@@ -445,7 +447,7 @@ export function renderTree(
     // collect highlight rings (cheap; drawn batched below)
     const ringR = DOT[n.kind].r * 1.55;
     const de = opts.diffOn && opts.diff ? opts.diff.byKey.get(n.key) : undefined;
-    if (de && de.status !== "removed") {
+    if (de && de.status !== "removed" && showKind(de.status)) {
       const c = DIFF_COLORS[de.status];
       let p = ringBuckets.get(c);
       if (!p) ringBuckets.set(c, (p = new Path2D()));

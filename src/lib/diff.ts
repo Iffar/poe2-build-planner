@@ -103,6 +103,10 @@ export function computeDiff(prev: ParsedTree, next: ParsedTree): VersionDiff {
   return { byKey, removed, moved, counts };
 }
 
+/** Change categories the "Show changes" overlay can highlight. */
+export type DiffKind = "added" | "stats" | "renamed" | "removed" | "moved";
+export const ALL_DIFF_KINDS: ReadonlySet<DiffKind> = new Set<DiffKind>(["added", "stats", "renamed", "removed", "moved"]);
+
 export const DIFF_COLORS: Record<string, string> = {
   added: "#4ad6a0",
   removed: "#ef5d5d",
