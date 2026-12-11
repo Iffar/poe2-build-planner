@@ -5,6 +5,7 @@ import type { ParsedTree, TreeNode, VersionDiff, NodeOverride } from "../types";
 import { renderTree, renderOverlay, pickNode, type RenderOpts, type PreviewTag } from "../render/draw";
 import { TileCache } from "../render/tileCache";
 import type { CostInfo, HoverInfo } from "../lib/pathCost";
+import type { DiffKind } from "../lib/diff";
 
 const EMPTY_KEYS: Set<string> = new Set();
 
@@ -21,6 +22,7 @@ interface Props {
   camera: Camera;
   diff: VersionDiff | null;
   diffOn: boolean;
+  diffKinds: ReadonlySet<DiffKind>;
   searchHits: Set<string>;
   focusKey: string | null;
   selectedClass: number | null;
@@ -176,6 +178,7 @@ function TreeCanvas(props: Props) {
           dpr,
           diff: p.diff,
           diffOn: p.diffOn,
+          diffKinds: p.diffKinds,
           searchHits: p.searchHits,
           focusKey: null,
           hoverKey: null,

@@ -782,8 +782,50 @@ button:disabled {
 .patch__legend li {
   display: flex;
   align-items: center;
+  gap: 4px;
+}
+.patch__toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
   gap: 9px;
-  padding: 2px 0;
+  padding: 3px 4px;
+  margin-left: -4px;
+  color: var(--vellum);
+  text-align: left;
+  border-radius: 2px;
+}
+.patch__toggle:hover {
+  background: rgba(241, 214, 160, 0.06);
+}
+.patch__row.is-off .patch__toggle {
+  color: var(--ash-lo);
+}
+.patch__row.is-off .patch__swatch {
+  opacity: 0.35;
+}
+.patch__row:not(.is-off) .patch__swatch {
+  background: color-mix(in srgb, currentColor 35%, transparent);
+}
+.patch__only {
+  min-width: 34px;
+  padding: 3px 4px;
+  font-size: 12px;
+  color: var(--ash-lo);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.patch__row:hover .patch__only,
+.patch__only:focus-visible {
+  opacity: 1;
+}
+.patch__only:hover {
+  color: var(--ember);
+}
+@media (hover: none) {
+  .patch__only {
+    opacity: 1;
+  }
 }
 .patch__swatch {
   width: 11px;
@@ -794,6 +836,7 @@ button:disabled {
 .patch__n {
   margin-left: auto;
   color: var(--ash);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---- Zoom controls (bottom right) --------------------------------------- */

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { Camera } from "./lib/camera";
 import { loadAtlases, type AtlasSet } from "./lib/atlas";
 import { loadTree } from "./lib/treeData";
-import { computeDiff } from "./lib/diff";
+import { computeDiff, ALL_DIFF_KINDS, type DiffKind } from "./lib/diff";
 import {
   buildReducer,
   initialBuild,
@@ -68,6 +68,8 @@ export default function App() {
   // view state
   const [version, setVersionState] = useState<Version>("1.0");
   const [diffOn, setDiffOn] = useState(false);
+  // change categories shown by the overlay (legend rows toggle them)
+  const [diffKinds, setDiffKinds] = useState<ReadonlySet<DiffKind>>(ALL_DIFF_KINDS);
   const [query, setQuery] = useState("");
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
@@ -671,6 +673,7 @@ export default function App() {
         camera={cameraRef.current}
         diff={diff}
         diffOn={diffOn}
+        diffKinds={diffKinds}
         searchHits={hits}
         focusKey={focusKey}
         selectedClass={selectedClass}
@@ -794,7 +797,7 @@ export default function App() {
       )}
 
       {treeStep && (
-        <VersionPanel version={version} setVersion={setVersion} diffOn={diffOn} setDiffOn={toggleDiff} diff={diff} />
+        <VersionPanel version={version} setVersion={setVersion} diffOn={diffOn} setDiffOn={toggleDiff} diff={diff} kinds={diffKinds} setKinds={setDiffKinds} />
       )}
       {treeStep && <Controls camera={cameraRef.current} onReset={resetView} />}
 
