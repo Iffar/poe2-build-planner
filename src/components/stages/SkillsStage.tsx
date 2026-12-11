@@ -3,6 +3,7 @@ import { levelParts, makeLevel, type BuildSkill, type BuildSupport } from "../..
 import { ATTR_LABEL, canSupport, useGemDb, type ActiveGem, type Attr, type GemDb, type SupportGem } from "../../lib/gemDb";
 import { GemIcon, SupportStone } from "../gems/GemArt";
 import MarkupEditor from "../MarkupEditor";
+import { matchQuery, parseQuery, QUERY_HELP } from "../../lib/query";
 
 interface Props {
   skills: BuildSkill[];
@@ -12,6 +13,26 @@ interface Props {
 const SOCKETS = 5;
 const ATTRS: (Attr | "all")[] = ["all", "str", "dex", "int"];
 const ATTR_SHORT: Record<string, string> = { all: "All", str: "Strength", dex: "Dexterity", int: "Intelligence" };
+
+// Weapon families a skill can ask for. "Any martial weapon" skills show under
+// every martial family, since any of them can use it.
+const WEAPONS: { id: string; label: string; match: (w: string) => boolean }[] = [
+  { id: "all", label: "Any weapon", match: () => true },
+  { id: "none", label: "No weapon needed", match: (w) => w === "" },
+  ...[
+    ["bow", "Bow", /\bbow\b/],
+    ["crossbow", "Crossbow", /crossbow/],
+    ["spear", "Spear", /spear/],
+    ["quarterstaff", "Quarterstaff", /quarterstaff/],
+    ["mace", "Mace", /mace/],
+    ["talisman", "Talisman", /talisman/],
+  ].map(([id, label, re]) => ({
+    id: id as string,
+    label: label as string,
+    match: (w: string) => (re as RegExp).test(w) || /any (melee )?martial weapon/.test(w),
+  })),
+  { id: "shield", label: "Shield", match: (w) => /shield/.test(w) },
+];
 
 const unknownActive = (name: string): ActiveGem => ({
   name,
@@ -42,6 +63,7 @@ function LevelRange({ value, onChange }: { value: BuildSkill["level_interval"]; 
 function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => void; owned: Set<string> }) {
   const [attr, setAttr] = useState<Attr | "all">("all");
   const [type, setType] = useState<string>("all");
+  const [weapon, setWeapon] = useState<string>("all");
   const [q, setQ] = useState("");
   const [pick, setPick] = useState<ActiveGem | null>(null);
   const types = useMemo(() => {
@@ -49,16 +71,23 @@ function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => vo
     db.actives.forEach((g) => c.set(g.type, (c.get(g.type) ?? 0) + 1));
     return [...c.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t);
   }, [db]);
+  const weaponCounts = useMemo(() => {
+    const c = new Map<string, number>();
+    for (const w of WEAPONS) c.set(w.id, db.actives.filter((g) => w.match(g.weapon.toLowerCase())).length);
+    return c;
+  }, [db]);
+  const query = useMemo(() => parseQuery(q), [q]);
   const list = useMemo(() => {
-    const s = q.trim().toLowerCase();
+    const wf = WEAPONS.find((w) => w.id === weapon) ?? WEAPONS[0];
     return db.actives.filter(
       (g) =>
         (attr === "all" || g.attr === attr) &&
         (type === "all" || g.type === type) &&
-        (!s || g.name.toLowerCase().includes(s) || g.tags.some((t) => t.toLowerCase().includes(s)) || g.desc.toLowerCase().includes(s))
+        wf.match(g.weapon.toLowerCase()) &&
+        matchQuery(query, `${g.name} ${g.type} ${g.tags.join(" ")} ${g.weapon} ${g.desc}`.toLowerCase())
     );
-  }, [db, attr, type, q]);
-  const shown = pick ?? list[0] ?? null;
+  }, [db, attr, type, weapon, query]);
+  const shown = (pick && list.includes(pick) ? pick : list[0]) ?? null;
 
   return (
     <div className="bench">
@@ -78,17 +107,42 @@ function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => vo
             ))}
           </div>
           <div className="find__field bench__search">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-              <circle cx="11" cy="11" r="7" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a skill, tag or effect" aria-label="Find a skill gem" spellCheck={false} />
+            <select className="find__type" value={type} onChange={(e) => setType(e.target.value)} aria-label="Skill type">
+              {["all", ...types].map((t) => (
+                <option key={t} value={t}>
+                  {t === "all" ? "Every type" : t}
+                </option>
+              ))}
+            </select>
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="fire & projectile || cold & !nova"
+              aria-label="Find a skill gem"
+              aria-describedby="gem-query-help"
+              spellCheck={false}
+            />
+            {q && (
+              <button className="find__clear" onClick={() => setQ("")} aria-label="Clear search">
+                ×
+              </button>
+            )}
           </div>
         </div>
-        <div className="chips" role="radiogroup" aria-label="Skill type">
-          {["all", ...types].map((t) => (
-            <button key={t} role="radio" aria-checked={type === t} className={"chip" + (type === t ? " is-on" : "")} onClick={() => setType(t)}>
-              {t === "all" ? "Every type" : t}
+        <p className="find__help" id="gem-query-help">
+          {QUERY_HELP}
+        </p>
+        <div className="chips" role="radiogroup" aria-label="Weapon">
+          {WEAPONS.map((w) => (
+            <button
+              key={w.id}
+              role="radio"
+              aria-checked={weapon === w.id}
+              className={"chip" + (weapon === w.id ? " is-on" : "")}
+              onClick={() => setWeapon(w.id)}
+            >
+              {w.label}
+              {w.id !== "all" && <span className="chip__n">{weaponCounts.get(w.id)}</span>}
             </button>
           ))}
         </div>
@@ -170,10 +224,10 @@ function SocketBench({
   });
 
   const list = useMemo(() => {
-    const s = q.trim().toLowerCase();
+    const query = parseQuery(q);
     return db.supports
       .map((sup) => ({ sup, ok: gem.types.length === 0 || canSupport(sup, gem) }))
-      .filter(({ sup, ok }) => (showAll || ok) && (!s || sup.name.toLowerCase().includes(s) || sup.desc.toLowerCase().includes(s)));
+      .filter(({ sup, ok }) => (showAll || ok) && matchQuery(query, `${sup.name} ${sup.tags.join(" ")} ${sup.desc}`.toLowerCase()));
   }, [db, gem, q, showAll]);
 
   const setSupport = (i: number, sup: BuildSupport | null) => {
@@ -260,7 +314,7 @@ function SocketBench({
       <aside className="bench__detail supports-pick">
         <h3 className="pane__heading">Supports for socket {socket + 1}</h3>
         <div className="find__field">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a support" aria-label="Find a support gem" spellCheck={false} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a support, e.g. damage & !mana" aria-label="Find a support gem" title={QUERY_HELP} spellCheck={false} />
         </div>
         <label className="check">
           <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
