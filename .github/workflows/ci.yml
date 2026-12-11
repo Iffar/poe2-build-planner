@@ -1,0 +1,39 @@
+name: CI
+
+# Builds every pull request, so "build" can be a required status check on
+# main. Pull requests opened by the upstream-data workflow don't trigger this
+# (GitHub doesn't start workflows from its own token); that workflow builds
+# the same way and reports the "build" status on its PR itself.
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install deps
+        run: npm ci
+
+      - name: Build (prepare-data + vite build)
+        run: npm run build
+
+      - name: Check the generated data
+        run: node scripts/validate-data.mjs
