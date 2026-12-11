@@ -495,10 +495,10 @@ export default function App() {
   const noteCount = Object.values(doc.notes).filter((v) => v.trim()).length;
   const done: Record<StepId, string> = {
     class: className ? (ascName ?? className) : "",
-    skills: doc.skills.length ? `${doc.skills.length} gems, ${supports} supports` : "",
+    skills: doc.skills.length ? `${plural(doc.skills.length, "gem")}, ${plural(supports, "support")}` : "",
     passives: alloc.size ? `${alloc.size} points, ${ascUsed} ascendancy` : "",
-    gear: gearCount ? `${gearCount} slots planned` : "",
-    notes: noteCount ? `${noteCount} notes` : "",
+    gear: gearCount ? `${plural(gearCount, "slot")} planned` : "",
+    notes: noteCount ? plural(noteCount, "note") : "",
   };
 
   return (
@@ -638,6 +638,8 @@ export default function App() {
     </div>
   );
 }
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 function rank(kind: string): number {
   if (kind === "keystone") return 4;
