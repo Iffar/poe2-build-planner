@@ -54,7 +54,7 @@ function RoutePlanner(p: Props) {
         <p className="pane__hint">
           {p.planning
             ? "Click the passives you want. The cheapest route to all of them shows in blue, with its point cost."
-            : "Choose the passives you're aiming for and see the cheapest way to reach them all. You can also right-click any passive to add it."}
+            : "Choose the passives you're aiming for and see the cheapest way to reach them all. Then hover any other passive to see the route through it. You can also right-click a passive to add it."}
         </p>
       )}
 
@@ -90,6 +90,7 @@ function RoutePlanner(p: Props) {
               {s.left < 0 ? `${-s.left} over budget` : `${s.left} left after`}
             </span>
           </div>
+          <p className="pane__hint">Hover any passive to compare the route through it.</p>
           {saves > 0 && (
             <p className="pane__note">
               {pts(saves)} cheaper than clicking them one by one in this order ({s.sequential}).

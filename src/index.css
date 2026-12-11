@@ -2572,6 +2572,8 @@ textarea.note-item__input {
 }
 .route__total .btn--primary {
   justify-self: start;
+}
+
 /* type picker living inside the search bar */
 .find__type {
   flex: none;
@@ -2618,4 +2620,28 @@ textarea.note-item__input {
 }
 .chip.is-on .chip__n {
   color: var(--bronze-hi);
+}
+
+/* route-through-node comparison in the tooltip */
+.tooltip__cost.tooltip__cost--via {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.tooltip__cost-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+}
+.tooltip__cost-sub span {
+  font-size: 12px;
+  color: var(--ash-lo);
+}
+.tooltip__cost .is-worse {
+  color: #ef8a6e;
+}
+.tooltip__cost .is-better {
+  color: #8fe39c;
 }

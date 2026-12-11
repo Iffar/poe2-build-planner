@@ -92,6 +92,7 @@ export interface RenderOpts {
   weaponTag: Map<string, 1 | 2>;
   ascOffset: { dx: number; dy: number } | null; // shifts the selected ascendancy to centre
   previewKeys: Set<string>; // path a hovered node would allocate
+  previewEdges: Set<string> | null; // exact edges of that path, when known
   previewTag: PreviewTag;
   planKeys: Set<string>; // planned route nodes, not yet allocated
   planEdges: Set<string>; // edgeId()s along the planned route
@@ -100,10 +101,11 @@ export interface RenderOpts {
   time: number;
 }
 
-/** 0/1/2 = allocation path for that weapon-set layer; 3 = removal preview. */
-export type PreviewTag = 0 | 1 | 2 | 3;
+/** 0/1/2 = allocation path for that weapon-set layer; 3 = removal preview;
+ *  4 = alternative planned route through the hovered node. */
+export type PreviewTag = 0 | 1 | 2 | 3 | 4;
 const TAG_COLOR = (t: PreviewTag) =>
-  t === 1 ? SET_COLOR[1] : t === 2 ? SET_COLOR[2] : t === 3 ? REMOVE_COLOR : ALLOC_EDGE;
+  t === 1 ? SET_COLOR[1] : t === 2 ? SET_COLOR[2] : t === 3 ? REMOVE_COLOR : t === 4 ? PLAN_COLOR : ALLOC_EDGE;
 
 export function nodeWorldRadius(n: TreeNode): number {
   return DOT[n.kind].r * 1.4;
@@ -204,7 +206,10 @@ export function renderTree(
   const hasAlloc = opts.allocated.size > 0;
   const hasPreview = opts.previewKeys.size > 0;
   const removing = hasPreview && opts.previewTag === 3;
-  const hasPlan = opts.planEdges.size > 0;
+  // An alternative route preview replaces the planned route while hovering.
+  const via = hasPreview && opts.previewTag === 4;
+  const hasPlan = !via && opts.planEdges.size > 0;
+  const hasTargets = opts.planTargets.size > 0;
   const planPath = new Path2D();
   const planNodePath = new Path2D();
   const planTargetPath = new Path2D();
@@ -272,7 +277,12 @@ export function renderTree(
       addSeg(planPath, fx, fy, tx, ty, e.arc, odx, ody);
       continue;
     }
-    if (hasPreview) {
+    if (hasPreview && opts.previewEdges) {
+      if (opts.previewEdges.has(edgeId(e.fromKey, e.toKey))) {
+        addSeg(previewPath, fx, fy, tx, ty, e.arc, odx, ody);
+        continue;
+      }
+    } else if (hasPreview) {
       const fp = opts.previewKeys.has(e.fromKey);
       const tp = opts.previewKeys.has(e.toKey);
       if ((fp || tp) && (fp || opts.allocated.has(e.fromKey)) && (tp || opts.allocated.has(e.toKey))) {
@@ -320,7 +330,19 @@ export function renderTree(
     ctx.stroke(planPath);
     ctx.restore();
   }
-  if (hasPreview) {
+  if (via) {
+    // Alternative route: same look as the planned route it stands in for.
+    ctx.save();
+    ctx.strokeStyle = PLAN_COLOR;
+    ctx.globalAlpha = 0.18;
+    ctx.lineWidth = cssPx(8);
+    ctx.stroke(previewPath);
+    ctx.globalAlpha = 0.95;
+    ctx.lineWidth = cssPx(3);
+    ctx.setLineDash([cssPx(10), cssPx(6)]);
+    ctx.stroke(previewPath);
+    ctx.restore();
+  } else if (hasPreview) {
     ctx.save();
     ctx.strokeStyle = TAG_COLOR(opts.previewTag);
     ctx.globalAlpha = removing ? 0.9 : 0.6;
@@ -455,7 +477,7 @@ export function renderTree(
       p.moveTo(px + r, py);
       p.arc(px, py, r, 0, Math.PI * 2);
     }
-    if (hasPlan && opts.planTargets.has(n.key)) {
+    if (hasTargets && opts.planTargets.has(n.key)) {
       const r = ringR * 1.2;
       planTargetPath.moveTo(px + r, py);
       planTargetPath.arc(px, py, r, 0, Math.PI * 2);
@@ -492,7 +514,7 @@ export function renderTree(
   }
   ctx.globalAlpha = 1;
 
-  if (hasPlan) {
+  if (hasPlan || hasTargets) {
     ctx.save();
     ctx.strokeStyle = PLAN_COLOR;
     ctx.globalAlpha = 0.85;

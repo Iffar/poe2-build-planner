@@ -137,13 +137,28 @@ function CostLine({ cost }: { cost: CostInfo }) {
           <span>{cost.points > 1 ? "Click to unallocate it and what depends on it" : "Click to unallocate"}</span>
         </div>
       );
-    case "planAdd":
+    case "via": {
+      const d = cost.total - cost.best;
       return (
-        <div className="tooltip__cost tooltip__cost--plan">
-          <b>{cost.points > 0 ? `+${pts(cost.points)} to route` : "Already on the route"}</b>
-          <span>Route would cost {pts(cost.total)}</span>
+        <div className="tooltip__cost tooltip__cost--plan tooltip__cost--via">
+          <div className="tooltip__cost-row">
+            <b>Through here: {pts(cost.total)}</b>
+            <span className={d > 0 ? "is-worse" : d < 0 ? "is-better" : ""}>
+              {cost.onBest || d === 0
+                ? "same as cheapest"
+                : d > 0
+                  ? `+${d} vs cheapest (${cost.best})`
+                  : `${-d} cheaper than the route shown (${cost.best})`}
+            </span>
+          </div>
+          {cost.direct != null && (
+            <div className="tooltip__cost-row tooltip__cost-sub">
+              <span>Allocating just this: +{pts(cost.direct)}</span>
+            </div>
+          )}
         </div>
       );
+    }
     case "planRemove":
       return (
         <div className="tooltip__cost tooltip__cost--plan">
