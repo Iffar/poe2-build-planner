@@ -13,6 +13,7 @@ export interface ActiveGem {
   desc: string;
   tier: number; // 0 = not listed
   weapon: string;
+  tables: string[]; // gem cutting tables it is cut at (Bow, Mace, Elemental…); [] = not cut
   types: string[]; // PoB skill types, for support compatibility
   icon: number; // index into gem-icons.png, -1 = none
 }
@@ -22,6 +23,7 @@ export interface SupportGem {
   attr: Attr;
   tags: string[];
   desc: string;
+  tables: string[];
   family: string; // one support per family per skill (e.g. "Ambrosia", "Ambrosia II")
   require: string[]; // RPN type expression (SkillType.AND/OR/NOT tokens)
   exclude: string[];

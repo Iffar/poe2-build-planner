@@ -14,25 +14,11 @@ const SOCKETS = 5;
 const ATTRS: (Attr | "all")[] = ["all", "str", "dex", "int"];
 const ATTR_SHORT: Record<string, string> = { all: "All", str: "Strength", dex: "Dexterity", int: "Intelligence" };
 
-// Weapon families a skill can ask for. "Any martial weapon" skills show under
-// every martial family, since any of them can use it.
-const WEAPONS: { id: string; label: string; match: (w: string) => boolean }[] = [
-  { id: "all", label: "Any weapon", match: () => true },
-  { id: "none", label: "No weapon needed", match: (w) => w === "" },
-  ...[
-    ["bow", "Bow", /\bbow\b/],
-    ["crossbow", "Crossbow", /crossbow/],
-    ["spear", "Spear", /spear/],
-    ["quarterstaff", "Quarterstaff", /quarterstaff/],
-    ["mace", "Mace", /mace/],
-    ["talisman", "Talisman", /talisman/],
-  ].map(([id, label, re]) => ({
-    id: id as string,
-    label: label as string,
-    match: (w: string) => (re as RegExp).test(w) || /any (melee )?martial weapon/.test(w),
-  })),
-  { id: "shield", label: "Shield", match: (w) => /shield/.test(w) },
-];
+// Gem cutting tables, in this order when present; any table the data adds
+// later goes after them. A gem can sit at more than one table.
+const TABLE_ORDER = ["Bow", "Crossbow", "Spear", "Quarterstaff", "Mace", "Sword", "Axe", "Flail", "Dagger", "Primal", "Elemental", "Occult"];
+const NOT_CUT = "none";
+const listAnd = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 const unknownActive = (name: string): ActiveGem => ({
   name,
@@ -42,6 +28,7 @@ const unknownActive = (name: string): ActiveGem => ({
   desc: "",
   tier: 0,
   weapon: "",
+  tables: [],
   types: [],
   icon: -1,
 });
@@ -63,7 +50,7 @@ function LevelRange({ value, onChange }: { value: BuildSkill["level_interval"]; 
 function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => void; owned: Set<string> }) {
   const [attr, setAttr] = useState<Attr | "all">("all");
   const [type, setType] = useState<string>("all");
-  const [weapon, setWeapon] = useState<string>("all");
+  const [table, setTable] = useState<string>("all");
   const [q, setQ] = useState("");
   const [pick, setPick] = useState<ActiveGem | null>(null);
   const types = useMemo(() => {
@@ -71,22 +58,22 @@ function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => vo
     db.actives.forEach((g) => c.set(g.type, (c.get(g.type) ?? 0) + 1));
     return [...c.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t);
   }, [db]);
-  const weaponCounts = useMemo(() => {
+  const tables = useMemo(() => {
     const c = new Map<string, number>();
-    for (const w of WEAPONS) c.set(w.id, db.actives.filter((g) => w.match(g.weapon.toLowerCase())).length);
-    return c;
+    for (const g of db.actives) for (const t of g.tables.length ? g.tables : [NOT_CUT]) c.set(t, (c.get(t) ?? 0) + 1);
+    const rank = (t: string) => (t === NOT_CUT ? 999 : TABLE_ORDER.indexOf(t) + 1 || 500);
+    return [...c.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
   }, [db]);
   const query = useMemo(() => parseQuery(q), [q]);
   const list = useMemo(() => {
-    const wf = WEAPONS.find((w) => w.id === weapon) ?? WEAPONS[0];
     return db.actives.filter(
       (g) =>
         (attr === "all" || g.attr === attr) &&
         (type === "all" || g.type === type) &&
-        wf.match(g.weapon.toLowerCase()) &&
-        matchQuery(query, `${g.name} ${g.type} ${g.tags.join(" ")} ${g.weapon} ${g.desc}`.toLowerCase())
+        (table === "all" || (table === NOT_CUT ? g.tables.length === 0 : g.tables.includes(table))) &&
+        matchQuery(query, `${g.name} ${g.type} ${g.tags.join(" ")} ${g.tables.join(" ")} ${g.weapon} ${g.desc}`.toLowerCase())
     );
-  }, [db, attr, type, weapon, query]);
+  }, [db, attr, type, table, query]);
   const shown = (pick && list.includes(pick) ? pick : list[0]) ?? null;
 
   return (
@@ -132,17 +119,18 @@ function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => vo
         <p className="find__help" id="gem-query-help">
           {QUERY_HELP}
         </p>
-        <div className="chips" role="radiogroup" aria-label="Weapon">
-          {WEAPONS.map((w) => (
+        <div className="chips" role="radiogroup" aria-label="Gem cutting table">
+          {[["all", db.actives.length] as const, ...tables].map(([t, n]) => (
             <button
-              key={w.id}
+              key={t}
               role="radio"
-              aria-checked={weapon === w.id}
-              className={"chip" + (weapon === w.id ? " is-on" : "")}
-              onClick={() => setWeapon(w.id)}
+              aria-checked={table === t}
+              className={"chip" + (table === t ? " is-on" : "")}
+              onClick={() => setTable(t)}
+              title={t === NOT_CUT ? "Skills granted by items or ascendancies, not cut from uncut gems" : undefined}
             >
-              {w.label}
-              {w.id !== "all" && <span className="chip__n">{weaponCounts.get(w.id)}</span>}
+              {t === "all" ? "Every table" : t === NOT_CUT ? "Not cut" : t}
+              {t !== "all" && <span className="chip__n">{n}</span>}
             </button>
           ))}
         </div>
@@ -180,7 +168,10 @@ function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => vo
             </p>
             {shown.tags.length > 0 && <p className="gem-detail__tags">{shown.tags.join(", ")}</p>}
             <p className="gem-detail__desc">{shown.desc}</p>
-            {shown.weapon && <p className="gem-detail__req">Needs {shown.weapon.toLowerCase()}</p>}
+            <p className="gem-detail__req">
+              {shown.tables.length ? `Cut at the ${listAnd(shown.tables)} table${shown.tables.length > 1 ? "s" : ""}` : "Not cut from uncut gems"}
+              {shown.weapon && `. Needs ${shown.weapon.toLowerCase()}`}
+            </p>
             <button className="btn btn--primary gem-detail__cut" onClick={() => onCut(shown)}>
               {owned.has(shown.name) ? `Cut another ${shown.name}` : `Cut ${shown.name}`}
             </button>
@@ -227,7 +218,7 @@ function SocketBench({
     const query = parseQuery(q);
     return db.supports
       .map((sup) => ({ sup, ok: gem.types.length === 0 || canSupport(sup, gem) }))
-      .filter(({ sup, ok }) => (showAll || ok) && matchQuery(query, `${sup.name} ${sup.tags.join(" ")} ${sup.desc}`.toLowerCase()));
+      .filter(({ sup, ok }) => (showAll || ok) && matchQuery(query, `${sup.name} ${sup.tags.join(" ")} ${sup.tables.join(" ")} ${sup.desc}`.toLowerCase()));
   }, [db, gem, q, showAll]);
 
   const setSupport = (i: number, sup: BuildSupport | null) => {
