@@ -5,7 +5,8 @@
 //
 // Outputs (all served same-origin, git-ignored, regenerated on dev/build):
 //   public/data/gems.json      active skills + supports (name, colour, tags,
-//                              description, skill types for socket rules)
+//                              description, skill types for socket rules,
+//                              gem cutting tables from RePoE)
 //   public/assets/gem-icons.png  64px icon sheet, 32 per row (gems.json → icon)
 //   public/data/uniques.json   unique items by slot with their mod lines
 //
@@ -47,6 +48,35 @@ if (have !== REF) {
   git("-C", CACHE, "checkout", "--quiet", REF);
 }
 const DATA = join(CACHE, "src", "Data");
+
+// ---- gem cutting tables ------------------------------------------------------
+// PoB doesn't export which gem cutting table (Bow, Mace, Elemental, Occult,
+// Primal…) a gem is cut at. RePoE's PoE2 export does (SkillGems.CraftingTypes),
+// so take just that one field from its skill_gems.json, pinned by commit.
+const REPOE_REPO = process.env.REPOE_REPO || "https://github.com/repoe-fork/poe2.git";
+const REPOE_REF = process.env.REPOE_REF || "4eb0262760c83dde068921479bfa689bb9d576cd";
+const REPOE_CACHE = join(APP, ".cache", "repoe-poe2");
+if (!existsSync(join(REPOE_CACHE, ".git"))) {
+  mkdirSync(REPOE_CACHE, { recursive: true });
+  git("init", "--quiet", REPOE_CACHE);
+  git("-C", REPOE_CACHE, "remote", "add", "origin", REPOE_REPO);
+}
+let repoeJson;
+try {
+  repoeJson = execFileSync("git", ["-C", REPOE_CACHE, "show", `${REPOE_REF}:data/skill_gems.json`], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 });
+} catch {
+  git("-C", REPOE_CACHE, "fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", REPOE_REF);
+  repoeJson = execFileSync("git", ["-C", REPOE_CACHE, "show", `${REPOE_REF}:data/skill_gems.json`], { stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 << 20 });
+}
+const tablesById = new Map(); // gem item id → cutting tables
+const tablesByName = new Map();
+for (const [id, g] of Object.entries(JSON.parse(repoeJson.toString()))) {
+  // "Coming Soon" placeholders sit in tables with no real gems yet.
+  if (!g.crafting_types?.length || g.base_item?.display_name === "Coming Soon") continue;
+  tablesById.set(id.replace("/Gems/", "/Gem/"), g.crafting_types);
+  if (!tablesByName.has(g.base_item.display_name)) tablesByName.set(g.base_item.display_name, g.crafting_types);
+}
+const tablesOf = (g) => tablesById.get(String(g.gameId).replace("/Gems/", "/Gem/")) ?? tablesByName.get(g.name) ?? [];
 
 // ---- a small Lua table reader (enough for PoB's generated data) -------------
 function parseLua(src, start = 0) {
@@ -202,7 +232,7 @@ for (const g of Object.values(gemsLua)) {
   if (!sk || sk.hidden || name.includes("{")) continue;
   const tags = g.tagString ? g.tagString.split(", ").filter(Boolean) : [];
   const attr = ATTR[sk.color] ?? (g.reqStr ? "str" : g.reqDex ? "dex" : g.reqInt ? "int" : "none");
-  const base = { name, attr, tags, desc: sk.description ?? "" };
+  const base = { name, attr, tags, desc: sk.description ?? "", tables: tablesOf(g) };
   if (g.gemType === "Support") {
     supports.push({ ...base, family: sk.family ?? name.replace(/ [IVX]+$/, ""), require: sk.require, exclude: sk.exclude });
   } else if (g.tags?.grants_active_skill && attr !== "none") {
