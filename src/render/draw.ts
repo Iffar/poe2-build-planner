@@ -2,6 +2,7 @@ import type { Camera } from "../lib/camera";
 import type { AtlasSet } from "../lib/atlas";
 import type { ParsedTree, TreeNode, NodeKind, VersionDiff, NodeOverride } from "../types";
 import { DIFF_COLORS } from "../lib/diff";
+import { edgeId } from "../lib/routePlan";
 
 const FRAME: Record<NodeKind, string | null> = {
   keystone: "frame:KeystoneFrameUnallocated",
@@ -29,6 +30,9 @@ const ALLOC_EDGE = "#f1d6a0";
 const ALLOC_DOT = "#f4dca6";
 // weapon-set colours: Set I (red), Set II (green)
 const SET_COLOR: Record<1 | 2, string> = { 1: "#ec5a52", 2: "#54c46a" };
+// Planned route (not yet allocated) and "would be unallocated" preview.
+export const PLAN_COLOR = "#7cc4ef";
+const REMOVE_COLOR = "#b9ad98";
 
 // Zoomed-out dots for unallocated passives: muted stone tones, as in-game,
 // so allocated (bright) paths read clearly against the rest.
@@ -88,12 +92,18 @@ export interface RenderOpts {
   weaponTag: Map<string, 1 | 2>;
   ascOffset: { dx: number; dy: number } | null; // shifts the selected ascendancy to centre
   previewKeys: Set<string>; // path a hovered node would allocate
-  previewTag: 0 | 1 | 2;
+  previewTag: PreviewTag;
+  planKeys: Set<string>; // planned route nodes, not yet allocated
+  planEdges: Set<string>; // edgeId()s along the planned route
+  planTargets: Set<string>; // nodes the route was asked to reach
   notedKeys: Set<string>; // nodes that have a planner note → show a badge
   time: number;
 }
 
-const TAG_COLOR = (t: 0 | 1 | 2) => (t === 1 ? SET_COLOR[1] : t === 2 ? SET_COLOR[2] : ALLOC_EDGE);
+/** 0/1/2 = allocation path for that weapon-set layer; 3 = removal preview. */
+export type PreviewTag = 0 | 1 | 2 | 3;
+const TAG_COLOR = (t: PreviewTag) =>
+  t === 1 ? SET_COLOR[1] : t === 2 ? SET_COLOR[2] : t === 3 ? REMOVE_COLOR : ALLOC_EDGE;
 
 export function nodeWorldRadius(n: TreeNode): number {
   return DOT[n.kind].r * 1.4;
@@ -193,6 +203,11 @@ export function renderTree(
   // ---- connections: one Path2D per alpha bucket, stroked once ----------
   const hasAlloc = opts.allocated.size > 0;
   const hasPreview = opts.previewKeys.size > 0;
+  const removing = hasPreview && opts.previewTag === 3;
+  const hasPlan = opts.planEdges.size > 0;
+  const planPath = new Path2D();
+  const planNodePath = new Path2D();
+  const planTargetPath = new Path2D();
   const edgeBuckets = new Map<number, Path2D>();
   const allocPaths: [Path2D, Path2D, Path2D] = [new Path2D(), new Path2D(), new Path2D()];
   const previewPath = new Path2D();
@@ -238,9 +253,23 @@ export function renderTree(
     const fy = e.fy + ody;
     const tx = e.tx + odx;
     const ty = e.ty + ody;
+    if (
+      removing &&
+      (opts.previewKeys.has(e.fromKey) || opts.previewKeys.has(e.toKey)) &&
+      opts.allocated.has(e.fromKey) &&
+      opts.allocated.has(e.toKey)
+    ) {
+      // Allocated connection that unallocating the hovered node would drop.
+      addSeg(previewPath, fx, fy, tx, ty, e.arc, odx, ody);
+      continue;
+    }
     if (hasAlloc && opts.allocated.has(e.fromKey) && opts.allocated.has(e.toKey)) {
       const t = opts.weaponTag.get(e.toKey) ?? opts.weaponTag.get(e.fromKey) ?? 0;
       addSeg(allocPaths[t], fx, fy, tx, ty, e.arc, odx, ody);
+      continue;
+    }
+    if (hasPlan && opts.planEdges.has(edgeId(e.fromKey, e.toKey))) {
+      addSeg(planPath, fx, fy, tx, ty, e.arc, odx, ody);
       continue;
     }
     if (hasPreview) {
@@ -278,10 +307,23 @@ export function renderTree(
     ctx.strokeStyle = SET_COLOR[2];
     ctx.stroke(allocPaths[2]);
   }
+  if (hasPlan) {
+    // Planned route: a soft wide glow under a bright dashed line.
+    ctx.save();
+    ctx.strokeStyle = PLAN_COLOR;
+    ctx.globalAlpha = 0.18;
+    ctx.lineWidth = cssPx(8);
+    ctx.stroke(planPath);
+    ctx.globalAlpha = 0.95;
+    ctx.lineWidth = cssPx(3);
+    ctx.setLineDash([cssPx(10), cssPx(6)]);
+    ctx.stroke(planPath);
+    ctx.restore();
+  }
   if (hasPreview) {
     ctx.save();
     ctx.strokeStyle = TAG_COLOR(opts.previewTag);
-    ctx.globalAlpha = 0.6;
+    ctx.globalAlpha = removing ? 0.9 : 0.6;
     ctx.lineWidth = cssPx(2.5);
     ctx.setLineDash([cssPx(7), cssPx(6)]);
     ctx.stroke(previewPath);
@@ -413,6 +455,14 @@ export function renderTree(
       p.moveTo(px + r, py);
       p.arc(px, py, r, 0, Math.PI * 2);
     }
+    if (hasPlan && opts.planTargets.has(n.key)) {
+      const r = ringR * 1.2;
+      planTargetPath.moveTo(px + r, py);
+      planTargetPath.arc(px, py, r, 0, Math.PI * 2);
+    } else if (hasPlan && opts.planKeys.has(n.key)) {
+      planNodePath.moveTo(px + ringR, py);
+      planNodePath.arc(px, py, ringR, 0, Math.PI * 2);
+    }
     if (hasPreview && opts.previewKeys.has(n.key)) {
       previewNodePath.moveTo(px + ringR, py);
       previewNodePath.arc(px, py, ringR, 0, Math.PI * 2);
@@ -442,10 +492,26 @@ export function renderTree(
   }
   ctx.globalAlpha = 1;
 
+  if (hasPlan) {
+    ctx.save();
+    ctx.strokeStyle = PLAN_COLOR;
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = cssPx(2);
+    ctx.setLineDash([cssPx(6), cssPx(5)]);
+    ctx.stroke(planNodePath);
+    ctx.setLineDash([]);
+    ctx.lineWidth = cssPx(7);
+    ctx.globalAlpha = 0.2;
+    ctx.stroke(planTargetPath);
+    ctx.lineWidth = cssPx(2.5);
+    ctx.globalAlpha = 1;
+    ctx.stroke(planTargetPath);
+    ctx.restore();
+  }
   if (hasPreview) {
     ctx.save();
     ctx.strokeStyle = TAG_COLOR(opts.previewTag);
-    ctx.globalAlpha = 0.7;
+    ctx.globalAlpha = removing ? 0.95 : 0.7;
     ctx.lineWidth = cssPx(2);
     ctx.setLineDash([cssPx(6), cssPx(5)]);
     ctx.stroke(previewNodePath);

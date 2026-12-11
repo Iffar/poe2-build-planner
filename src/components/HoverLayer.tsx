@@ -1,9 +1,10 @@
 import { forwardRef, useImperativeHandle, useState } from "react";
 import Tooltip from "./Tooltip";
 import type { TreeNode, VersionDiff, NodeOverride } from "../types";
+import type { CostInfo } from "../lib/pathCost";
 
 export interface HoverHandle {
-  setHover: (node: TreeNode | null, x: number, y: number) => void;
+  setHover: (node: TreeNode | null, x: number, y: number, cost: CostInfo | null) => void;
 }
 
 interface Props {
@@ -23,17 +24,20 @@ const HoverLayer = forwardRef<HoverHandle, Props>(function HoverLayer(
   { diff, diffOn, overrides, className, notes },
   ref
 ) {
-  const [h, setH] = useState<{ node: TreeNode; x: number; y: number } | null>(null);
+  const [h, setH] = useState<{ node: TreeNode; x: number; y: number; cost: CostInfo | null } | null>(null);
 
   useImperativeHandle(
     ref,
     () => ({
-      setHover: (node, x, y) =>
+      setHover: (node, x, y, cost) =>
         setH((prev) => {
           const prevKey = prev?.node.key ?? null;
           const nextKey = node?.key ?? null;
-          if (prevKey === nextKey) return prev; // same target → bail, no re-render
-          return node ? { node, x, y } : null;
+          // same target and cost → bail, no re-render
+          if (prevKey === nextKey && sameCost(prev?.cost ?? null, cost)) return prev;
+          if (!node) return null;
+          // Keep the tooltip where it was when only the cost changed (after a click).
+          return prevKey === nextKey && prev ? { ...prev, cost } : { node, x, y, cost };
         }),
     }),
     []
@@ -50,8 +54,15 @@ const HoverLayer = forwardRef<HoverHandle, Props>(function HoverLayer(
       override={overrides?.get(h.node.key)}
       className={className}
       note={notes[h.node.key]}
+      cost={h.cost}
     />
   );
 });
+
+function sameCost(a: CostInfo | null, b: CostInfo | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 export default HoverLayer;

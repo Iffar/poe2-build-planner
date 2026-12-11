@@ -2,6 +2,7 @@ import type { TreeNode, DiffEntry, NodeOverride } from "../types";
 import { cleanStat, KIND_LABEL } from "../lib/text";
 import { DIFF_COLORS } from "../lib/diff";
 import MarkupText from "./MarkupText";
+import { pts, type CostInfo } from "../lib/pathCost";
 
 interface Props {
   node: TreeNode;
@@ -12,6 +13,7 @@ interface Props {
   override?: NodeOverride;
   className?: string;
   note?: string;
+  cost?: CostInfo | null;
 }
 
 const DIFF_LABEL: Record<string, string> = {
@@ -21,7 +23,7 @@ const DIFF_LABEL: Record<string, string> = {
   renamed: "Renamed in 1.0",
 };
 
-export default function Tooltip({ node, x, y, diff, diffOn, override, className, note }: Props) {
+export default function Tooltip({ node, x, y, diff, diffOn, override, className, note, cost }: Props) {
   const left = Math.min(x + 20, window.innerWidth - 360);
   const top = Math.min(y + 20, window.innerHeight - 280);
   const kindClass =
@@ -34,6 +36,7 @@ export default function Tooltip({ node, x, y, diff, diffOn, override, className,
 
   return (
     <div className={`tooltip ${kindClass}`} style={{ left, top }}>
+      {cost && <CostLine cost={cost} />}
       <div className="tooltip__name">{name}</div>
       <div className="tooltip__kind">
         {KIND_LABEL[node.kind]}
@@ -109,4 +112,50 @@ export default function Tooltip({ node, x, y, diff, diffOn, override, className,
       )}
     </div>
   );
+}
+
+/** Point cost strip at the top of the tooltip. */
+function CostLine({ cost }: { cost: CostInfo }) {
+  switch (cost.kind) {
+    case "add": {
+      const over = cost.left < 0;
+      return (
+        <div className={"tooltip__cost" + (over ? " is-over" : "")}>
+          <b>+{pts(cost.points)}</b>
+          <span>
+            {over
+              ? `${-cost.left} over ${cost.asc ? "the ascendancy limit" : "your budget"}`
+              : `${cost.left} left${cost.asc ? " for ascendancy" : ""}`}
+          </span>
+        </div>
+      );
+    }
+    case "remove":
+      return (
+        <div className="tooltip__cost tooltip__cost--remove">
+          <b>Frees {pts(cost.points)}</b>
+          <span>{cost.points > 1 ? "Click to unallocate it and what depends on it" : "Click to unallocate"}</span>
+        </div>
+      );
+    case "planAdd":
+      return (
+        <div className="tooltip__cost tooltip__cost--plan">
+          <b>{cost.points > 0 ? `+${pts(cost.points)} to route` : "Already on the route"}</b>
+          <span>Route would cost {pts(cost.total)}</span>
+        </div>
+      );
+    case "planRemove":
+      return (
+        <div className="tooltip__cost tooltip__cost--plan">
+          <b>Target · saves {pts(cost.points)}</b>
+          <span>Click to drop it from the route</span>
+        </div>
+      );
+    case "unreachable":
+      return (
+        <div className="tooltip__cost is-over">
+          <span>Can't connect from your allocated passives</span>
+        </div>
+      );
+  }
 }
