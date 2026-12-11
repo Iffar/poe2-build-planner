@@ -26,6 +26,8 @@ import TopBar, { type StepId } from "./components/TopBar";
 import Dock, { Meter } from "./components/Dock";
 import SkillsStage from "./components/stages/SkillsStage";
 import GearStage from "./components/stages/GearStage";
+import StatsStage from "./components/stages/StatsStage";
+import { defaultStatSettings, type StatSettings } from "./lib/stats";
 import PassivesPane from "./components/PassivesPane";
 import NotesPanel from "./components/NotesPanel";
 import DetailsStep from "./components/steps/DetailsStep";
@@ -83,6 +85,8 @@ export default function App() {
 
   // build document: name, notes, skills, gear (exported in .build files)
   const [doc, setDoc] = useState<PlannerDoc>(emptyDoc());
+  // Stats step inputs (level, weapon set, "+5 to any Attribute" split…).
+  const [statSettings, setStatSettings] = useState<StatSettings>(defaultStatSettings);
 
   // all selection + build-planner state in one reducer
   const [build, dispatch] = useReducer(buildReducer, initialBuild);
@@ -335,6 +339,7 @@ export default function App() {
   const startOver = useCallback(() => {
     dispatch({ type: "load", selectedClass: null, selectedAsc: null, alloc: new Map(), ascAlloc: new Set() });
     setDoc(emptyDoc());
+    setStatSettings(defaultStatSettings());
     setTab("class");
     resetView();
   }, [resetView]);
@@ -662,6 +667,7 @@ export default function App() {
     skills: doc.skills.length ? `${plural(doc.skills.length, "gem")}, ${plural(supports, "support")}` : "",
     passives: alloc.size ? `${alloc.size} points, ${ascUsed} ascendancy` : "",
     gear: gearCount ? `${plural(gearCount, "slot")} planned` : "",
+    stats: "",
     notes: noteCount ? plural(noteCount, "note") : "",
   };
 
@@ -786,6 +792,20 @@ export default function App() {
 
       {step === "skills" && <SkillsStage skills={doc.skills} setSkills={setSkills} />}
       {step === "gear" && <GearStage inventory={doc.inventory} setInventory={setInventory} selectedAsc={selectedAsc} />}
+      {step === "stats" && (
+        <StatsStage
+          tree={tree}
+          cls={selectedClass != null ? tree.classes[selectedClass] : null}
+          overrides={activeOverrides}
+          alloc={alloc}
+          ascAlloc={ascAlloc}
+          inventory={doc.inventory}
+          skills={doc.skills}
+          pointsSpent={alloc.size}
+          settings={statSettings}
+          setSettings={setStatSettings}
+        />
+      )}
       {step === "notes" && (
         <div className="stage stage--notes">
           <div className="notes-stage">

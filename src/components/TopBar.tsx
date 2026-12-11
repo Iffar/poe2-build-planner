@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-export type StepId = "class" | "skills" | "passives" | "gear" | "notes";
+export type StepId = "class" | "skills" | "passives" | "gear" | "stats" | "notes";
 
 // The order people plan a character in: who you are, what you press,
 // then the passives and gear that make those skills work.
@@ -9,6 +9,7 @@ export const STEPS: { id: StepId; label: string }[] = [
   { id: "skills", label: "Skills" },
   { id: "passives", label: "Passives" },
   { id: "gear", label: "Gear" },
+  { id: "stats", label: "Stats" },
   { id: "notes", label: "Notes" },
 ];
 
