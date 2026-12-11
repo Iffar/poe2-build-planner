@@ -1715,6 +1715,43 @@ textarea.note-item__input {
   min-height: 0;
   padding: 22px 24px 0;
 }
+/* which uncut gem you're cutting: two plates, the chosen one lit */
+.bench__kind {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.bench__kind-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 14px;
+  text-align: left;
+  background: var(--slab);
+  border: 1px solid var(--bronze-lo);
+  border-radius: 3px;
+  transition: border-color 0.15s, background 0.15s;
+}
+.bench__kind-opt:hover {
+  border-color: var(--bronze);
+}
+.bench__kind-opt.is-on {
+  border-color: var(--bronze-hi);
+  background: linear-gradient(180deg, rgba(196, 151, 90, 0.14), rgba(196, 151, 90, 0.03));
+}
+.bench__kind-label {
+  font-family: var(--font-display, "IM Fell English", serif);
+  font-size: 20px;
+  color: var(--ash);
+}
+.bench__kind-opt.is-on .bench__kind-label {
+  color: var(--ember);
+}
+.bench__kind-note {
+  font-size: 13px;
+  color: var(--ash);
+}
 .bench__filters {
   display: flex;
   flex-wrap: wrap;

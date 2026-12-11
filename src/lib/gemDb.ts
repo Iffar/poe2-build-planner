@@ -11,6 +11,8 @@ export interface ActiveGem {
   type: string; // Attack, Spell, Minion, Buff, Warcry…
   tags: string[];
   desc: string;
+  kind: "skill" | "spirit"; // cut from an Uncut Skill Gem or an Uncut Spirit Gem
+  spirit: number; // spirit reserved at gem level 1, 0 = none or unknown
   tier: number; // 0 = not listed
   weapon: string;
   tables: string[]; // gem cutting tables it is cut at (Bow, Mace, Elemental…); [] = not cut
