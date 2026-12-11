@@ -572,7 +572,10 @@ export default function App() {
     (node: TreeNode): HoverInfo | null => {
       if (!tree) return null;
       const st = { selectedClass, selectedAsc, mode, alloc, ascAlloc };
-      if (planning && route && canPlan(tree, node)) {
+      // With route targets set, any free passive shows the route to all of
+      // them forced through it, compared with the cheapest route.
+      const hasTargets = !!route && route.targets.size > 0;
+      if (route && canPlan(tree, node) && (planning || hasTargets)) {
         if (planTargets.includes(node.key)) {
           const without = route.plan(route.live.filter((k) => k !== node.key));
           return {
@@ -581,12 +584,22 @@ export default function App() {
             cost: { kind: "planRemove", points: route.main.cost - without.cost, total: without.cost },
           };
         }
-        const withIt = route.plan([...route.live, node.key]);
-        if (withIt.unreachable.includes(node.key)) return { keys: [], tag: 0, cost: { kind: "unreachable" } };
+        const via = route.plan([...route.live, node.key]);
+        if (via.unreachable.includes(node.key)) return { keys: [], tag: 0, cost: { kind: "unreachable" } };
+        const direct = previewAllocation(tree, st, node);
+        const edges: string[] = [];
+        via.parent.forEach((p, k) => edges.push(edgeId(k, p)));
         return {
-          keys: withIt.keys.filter((k) => !route.keys.has(k)),
-          tag: mode,
-          cost: { kind: "planAdd", points: withIt.cost - route.main.cost, total: withIt.cost },
+          keys: via.keys,
+          edges,
+          tag: 4,
+          cost: {
+            kind: "via",
+            total: via.cost,
+            best: route.main.cost,
+            onBest: route.keys.has(node.key),
+            direct: direct ? direct.keys.length : null,
+          },
         };
       }
       const rm = previewRemoval(tree, st, node);

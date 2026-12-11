@@ -163,7 +163,7 @@ function TreeCanvas(props: Props) {
         const hn = hk ? p.tree.nodes.get(hk) : undefined;
         if (hn) {
           const info = p.describeHover(hn);
-          previewRef.current = info && info.keys.length ? { keys: new Set(info.keys), tag: info.tag } : null;
+          previewRef.current = toPreview(info);
           p.onHover(hn, lastPos.current.x, lastPos.current.y, info?.cost ?? null);
         }
       }
@@ -187,6 +187,7 @@ function TreeCanvas(props: Props) {
           weaponTag: p.weaponTag,
           ascOffset: p.ascOffset,
           previewKeys: EMPTY_KEYS,
+          previewEdges: null,
           previewTag: 0,
           notedKeys: p.notedKeys,
           planKeys: p.planKeys,
@@ -204,6 +205,7 @@ function TreeCanvas(props: Props) {
             focusKey: p.focusKey,
             hoverKey: hoverKey.current,
             previewKeys: preview.keys,
+            previewEdges: preview.edges,
             previewTag: preview.tag,
           });
         } else {
@@ -235,7 +237,7 @@ function TreeCanvas(props: Props) {
   }, []);
 
   const hoverKey = useRef<string | null>(null);
-  const previewRef = useRef<{ keys: Set<string>; tag: PreviewTag } | null>(null);
+  const previewRef = useRef<{ keys: Set<string>; edges: Set<string> | null; tag: PreviewTag } | null>(null);
   const lastPos = useRef({ x: 0, y: 0 });
   const tapSel = useRef<string | null>(null); // touch: node tapped once (tap again to allocate)
   const downPos = useRef<{ x: number; y: number } | null>(null);
@@ -246,7 +248,7 @@ function TreeCanvas(props: Props) {
     hoverKey.current = hit ? hit.key : null;
     lastPos.current = { x: clientX, y: clientY };
     const info = hit ? p.describeHover(hit) : null;
-    previewRef.current = info && info.keys.length ? { keys: new Set(info.keys), tag: info.tag } : null;
+    previewRef.current = toPreview(info);
     p.onHover(hit, clientX, clientY, info?.cost ?? null);
     p.camera.dirty = true;
   };
@@ -373,6 +375,11 @@ function TreeCanvas(props: Props) {
       onContextMenu={onContextMenu}
     />
   );
+}
+
+function toPreview(info: HoverInfo | null) {
+  if (!info || !(info.keys.length || info.edges?.length)) return null;
+  return { keys: new Set(info.keys), edges: info.edges ? new Set(info.edges) : null, tag: info.tag };
 }
 
 export default memo(TreeCanvas);
