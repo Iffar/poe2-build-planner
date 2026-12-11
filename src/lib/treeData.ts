@@ -94,6 +94,14 @@ async function fetchJsonWithProgress<T>(url: string, onProgress?: ProgressFn): P
   return JSON.parse(new TextDecoder().decode(all)) as T;
 }
 
+/** "Oracle: The Unseen Path" for an unlock constraint. */
+function unlockLabel(raw: RawData, ascId: string, nodes: number[]): string {
+  let asc = ascId;
+  for (const c of raw.classes) for (const a of c.ascendancies) if (a && a.id === ascId && a.name) asc = a.name;
+  const names = nodes.map((k) => raw.nodes[String(k)]?.name).filter(Boolean);
+  return names.length ? `${asc}: ${names.join(" or ")}` : asc;
+}
+
 export async function loadTree(version: string, onProgress?: ProgressFn): Promise<ParsedTree> {
   const raw = await fetchJsonWithProgress<RawData>(
     `${import.meta.env.BASE_URL}data/data-${version}.json`,
@@ -142,6 +150,14 @@ export async function loadTree(version: string, onProgress?: ProgressFn): Promis
       mcOption: !!n.isMultipleChoiceOption,
       mcParent: n.multipleChoiceParent != null ? String(n.multipleChoiceParent) : undefined,
       variants: n.variantEffects?.map((v) => v.stats),
+      unlock:
+        n.unlockConstraint?.ascendancy && n.unlockConstraint.nodes?.length
+          ? {
+              ascendancy: n.unlockConstraint.ascendancy,
+              nodes: n.unlockConstraint.nodes.map(String),
+              label: unlockLabel(raw, n.unlockConstraint.ascendancy, n.unlockConstraint.nodes),
+            }
+          : undefined,
     };
     nodes.set(key, tn);
     nodeList.push(tn);

@@ -9,6 +9,7 @@ import {
   ASC_BUDGET,
   SWAP_MAX,
   mainTreeRules,
+  isUnlocked,
   previewAllocation,
   previewRemoval,
   type Tag,
@@ -91,6 +92,12 @@ export default function App() {
   // all selection + build-planner state in one reducer
   const [build, dispatch] = useReducer(buildReducer, initialBuild);
   const { selectedClass, selectedAsc, mode, alloc, ascAlloc, baseBudget } = build;
+
+  // Passives revealed by an ascendancy (Oracle's Unseen Path) go when it does.
+  useEffect(() => {
+    const t = trees.current?.[version];
+    if (t) dispatch({ type: "pruneLocked", tree: t });
+  }, [version, selectedAsc, ascAlloc]);
 
   // Route planner: target passives to reach as cheaply as possible (not saved
   // in the build). While `planning`, clicks add/remove targets.
@@ -290,12 +297,13 @@ export default function App() {
       dispatch({ type: "clickNode", node, tree: t });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [version, selectedClass, selectedAsc, selectAsc, planning, alloc]
+    [version, selectedClass, selectedAsc, selectAsc, planning, alloc, ascAlloc]
   );
 
   // A route target must be an unallocated main-tree passive (not a class start).
   const canPlan = (t: ParsedTree, node: TreeNode) =>
     selectedClass != null &&
+    isUnlocked(node, { selectedAsc, ascAlloc }) &&
     !node.ascendancyId &&
     node.kind !== "mastery" &&
     !alloc.has(node.key) &&
@@ -312,7 +320,7 @@ export default function App() {
       if (t && canPlan(t, node)) togglePlanTarget(node.key);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [version, selectedClass, alloc, togglePlanTarget]
+    [version, selectedClass, selectedAsc, alloc, ascAlloc, togglePlanTarget]
   );
 
   const setMode = useCallback((m: Tag) => dispatch({ type: "setMode", mode: m }), []);
@@ -519,7 +527,7 @@ export default function App() {
   // ---- route planner ----
   const route = useMemo(() => {
     if (!tree) return null;
-    const rules = mainTreeRules(tree, { selectedClass, mode, alloc });
+    const rules = mainTreeRules(tree, { selectedClass, selectedAsc, mode, alloc, ascAlloc });
     if (!rules) return null;
     const live = planTargets.filter((k) => tree.nodes.has(k));
     const plan = (ts: string[]) => planRoute(tree.adjacency, rules.sources, ts, rules.canTraverse);
@@ -545,7 +553,7 @@ export default function App() {
       perTarget,
       sequential: sequentialCost(tree.adjacency, rules.sources, pending, rules.canTraverse),
     };
-  }, [tree, selectedClass, mode, alloc, planTargets]);
+  }, [tree, selectedClass, selectedAsc, mode, alloc, ascAlloc, planTargets]);
 
   const budgetLeft = baseBudget + bonus - alloc.size;
 

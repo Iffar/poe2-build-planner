@@ -3025,3 +3025,13 @@ textarea.note-item__input {
 .tooltip__cost .is-better {
   color: #8fe39c;
 }
+
+/* passives revealed by an ascendancy (Oracle's The Unseen Path) */
+.tooltip__unseen {
+  margin: -4px 14px 8px;
+  padding: 3px 8px;
+  font-size: 13px;
+  color: #cdb2f5;
+  background: rgba(181, 140, 240, 0.1);
+  border: 1px solid rgba(181, 140, 240, 0.35);
+}

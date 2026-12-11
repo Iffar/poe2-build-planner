@@ -11,6 +11,9 @@ export interface RawNode {
   isJewelSocket?: boolean;
   isAscendancyStart?: boolean;
   isMultipleChoiceOption?: boolean;
+  // 1.0: node only exists for an ascendancy after allocating one of `nodes`
+  // (the Oracle's "The Unseen Path" reveals ~200 of these on the main tree)
+  unlockConstraint?: { nodes?: number[]; ascendancy?: string };
   multipleChoiceParent?: number | string;
   ascendancyId?: string;
   classStartIndex?: number[];
@@ -128,6 +131,8 @@ export interface TreeNode {
   mcParent?: string;
   // 1.0+: "choose one effect" alternatives (each entry is one option's stats)
   variants?: string[][];
+  // Revealed only for an ascendancy, after allocating one of `nodes` in it.
+  unlock?: { ascendancy: string; nodes: string[]; label: string };
 }
 
 export interface TreeEdge {
