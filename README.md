@@ -23,10 +23,16 @@ npm run build    # production build into dist/
 
 `scripts/prepare-data.sh` pulls the tree export at `CUR_TAG` (default `1.0.0`)
 and `PREV_TAG` (default `0.5.5`, used for the "what changed" overlay) into
-`public/`. Bump the tags when GGG publishes a new export.
+`public/`.
 It then runs `scripts/prepare-gems.mjs`, which reads PoB's data at the pinned
 commit `POB_REF` and writes `gems.json`, `uniques.json` and a gem icon sheet.
 It needs Node 22.15 or newer (for zstd).
+
+New patches are picked up automatically: `.github/workflows/upstream-data.yml`
+runs `scripts/check-upstream.mjs` every 15 minutes. When GGG tags a new export,
+or PoB's gem/unique files change, it builds the site with the new data and
+opens (or refreshes) a pull request from `auto/upstream-data` that bumps
+`CUR_TAG` / `POB_REF`. Run `node scripts/check-upstream.mjs` to check by hand.
 
 ## Share links
 

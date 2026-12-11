@@ -1,0 +1,132 @@
+name: Check for new patch data
+
+# Every 15 minutes, look for a new passive-tree export from GGG or new
+# gem/unique data in Path of Building. When either changed, build the site
+# with the new data and, if that passes, open (or refresh) a pull request
+# that bumps the pins. Merging it deploys as usual.
+#
+# GitHub can start scheduled runs a few minutes late when it is busy.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+    # Once a day, also keep this schedule alive (see the keepalive job).
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+# Least privilege: nothing by default; each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: upstream-data
+  cancel-in-progress: false
+
+env:
+  BRANCH: auto/upstream-data
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+      cur_tag: ${{ steps.check.outputs.cur_tag }}
+      pob_ref: ${{ steps.check.outputs.pob_ref }}
+      notes: ${{ steps.check.outputs.notes }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # No npm install here: the check only needs node and git.
+      - name: Compare upstream with our pins
+        id: check
+        run: |
+          git fetch --quiet --depth 1 origin "$BRANCH" 2>/dev/null && ref=FETCH_HEAD || ref=""
+          node scripts/check-upstream.mjs ${ref:+--compare-ref "$ref"}
+
+  # Runs third-party code (npm install scripts, upstream data), so it only gets
+  # a read-only token. Proves the new data builds before anything is proposed.
+  build:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install deps
+        run: npm ci
+
+      - name: Build with the new data
+        env:
+          CUR_TAG: ${{ needs.check.outputs.cur_tag }}
+          POB_REF: ${{ needs.check.outputs.pob_ref }}
+        run: npm run build
+
+  # Only this job can write, and it runs nothing but our own script and git.
+  propose:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Bump pins and push the update branch
+        env:
+          CUR_TAG: ${{ needs.check.outputs.cur_tag }}
+          POB_REF: ${{ needs.check.outputs.pob_ref }}
+        run: |
+          node scripts/check-upstream.mjs --apply "CUR_TAG=$CUR_TAG" "POB_REF=$POB_REF"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git commit -am "Update game data: tree $CUR_TAG, PoB ${POB_REF:0:10}"
+          git push --force origin "$BRANCH"
+
+      - name: Open or refresh the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.repository.default_branch }}
+          CUR_TAG: ${{ needs.check.outputs.cur_tag }}
+          POB_REF: ${{ needs.check.outputs.pob_ref }}
+          NOTES: ${{ needs.check.outputs.notes }}
+        run: |
+          title="Update game data (tree $CUR_TAG, PoB ${POB_REF:0:10})"
+          body="$(printf '%s\n\n%s\n\n%s\n' \
+            "New upstream data was found and the site builds with it. Merging deploys it." \
+            "$NOTES" \
+            "_Opened automatically by the \"Check for new patch data\" workflow._")"
+          owner="${REPO%%/*}"
+          num="$(gh api "repos/$REPO/pulls?state=open&head=$owner:$BRANCH" --jq '.[0].number // empty')"
+          if [ -n "$num" ]; then
+            gh api -X PATCH "repos/$REPO/pulls/$num" -f title="$title" -f body="$body" >/dev/null
+            echo "Refreshed PR #$num"
+          else
+            gh api "repos/$REPO/pulls" -f title="$title" -f body="$body" \
+              -f head="$BRANCH" -f base="$BASE" --jq '"Opened PR #\(.number)"'
+          fi
+
+  # GitHub disables scheduled workflows after 60 days without repository
+  # activity. Re-enabling this workflow once a day keeps it running.
+  keepalive:
+    if: github.event.schedule == '41 4 * * *'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Keep the schedule enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh api -X PUT "repos/$REPO/actions/workflows/upstream-data.yml/enable"
