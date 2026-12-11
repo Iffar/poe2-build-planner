@@ -29,6 +29,7 @@ import {
 import { importPobString } from "./lib/pobImport";
 import { isPobExport } from "./lib/pobDecode";
 import PobImportModal from "./components/PobImportModal";
+import { sanitizeSelection, clampBudget, MAX_IMPORT_BYTES } from "./lib/sanitize";
 import { readBuildFromHash, writeBuildToHash, isEmptyBuild, type SharedBuild } from "./lib/shareLink";
 
 type Version = "1.0" | "0.5";
@@ -122,7 +123,14 @@ export default function App() {
         });
       });
       setNewAscIds(ns);
-      const shared = readBuildFromHash();
+      const fromHash = readBuildFromHash();
+      // Share links are untrusted: drop any class/ascendancy/node the tree doesn't have.
+      const shared = fromHash
+        ? sanitizeSelection(fromHash.version === "1.0" ? t05 : t04, {
+            ...fromHash,
+            baseBudget: clampBudget(fromHash.baseBudget, initialBuild.baseBudget),
+          })
+        : null;
       if (shared) {
         setVersionState(shared.version);
         dispatch({ type: "setBudget", n: shared.baseBudget });
@@ -333,6 +341,10 @@ export default function App() {
     async (file: File) => {
       const t = trees.current?.[version];
       if (!t) return;
+      if (file.size > MAX_IMPORT_BYTES) {
+        alert("That file is too large to be a build.");
+        return;
+      }
       const text = await file.text();
       try {
         // Auto-detect: try PoB string first, fall back to .build JSON

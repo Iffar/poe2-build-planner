@@ -1,4 +1,5 @@
 // PoB export string decoder: Base64url → zlib inflate → UTF-8 XML
+import { MAX_IMPORT_BYTES, MAX_INFLATED_BYTES } from "./sanitize";
 
 export function isPobExport(s: string): boolean {
   const trimmed = s.trim();
@@ -12,17 +13,24 @@ async function zlibInflate(bytes: Uint8Array): Promise<Uint8Array> {
   const writer = ds.writable.getWriter();
   const reader = ds.readable.getReader();
 
-  writer.write(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
-  writer.close();
+  // Errors surface through the reader; swallow them here to avoid unhandled rejections.
+  writer.write(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer).catch(() => {});
+  writer.close().catch(() => {});
 
   const chunks: Uint8Array[] = [];
+  let total = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    total += value.length;
+    if (total > MAX_INFLATED_BYTES) {
+      // zip-bomb guard: stop inflating instead of filling memory
+      await reader.cancel().catch(() => {});
+      throw new Error("PoB payload is too large");
+    }
     chunks.push(value);
   }
 
-  const total = chunks.reduce((n, c) => n + c.length, 0);
   const out = new Uint8Array(total);
   let off = 0;
   for (const c of chunks) {
@@ -43,6 +51,7 @@ function b64UrlToBytes(s: string): Uint8Array {
 
 /** Decode a PoB export string into a parsed XML Document. */
 export async function decodePob(s: string): Promise<Document> {
+  if (s.length > MAX_IMPORT_BYTES) throw new Error("Input is too large to be a PoB export string");
   let bytes: Uint8Array;
   try {
     bytes = b64UrlToBytes(s);
@@ -58,7 +67,8 @@ export async function decodePob(s: string): Promise<Document> {
   let xml: Uint8Array;
   try {
     xml = await zlibInflate(bytes);
-  } catch {
+  } catch (e) {
+    if (e instanceof Error && e.message === "PoB payload is too large") throw e;
     throw new Error("zlib decompression failed — corrupt or truncated PoB string");
   }
 

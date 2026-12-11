@@ -3,6 +3,7 @@
 import { reach } from "./allocation";
 import type { ParsedTree } from "../types";
 import type { Tag } from "./buildState";
+import { MAX_IMPORT_BYTES, sanitizeDoc, sanitizeSelection } from "./sanitize";
 
 export type LevelInterval = number | number[]; // e.g. 12 or [0, 100]
 
@@ -168,47 +169,45 @@ export interface ParsedBuild {
 
 /** Parse an imported `.build` into app state. Throws on malformed JSON. */
 export function parseBuildFile(text: string, tree: ParsedTree): ParsedBuild {
+  if (text.length > MAX_IMPORT_BYTES) throw new Error("File is too large to be a build");
   const json = JSON.parse(text);
   const body: BuildBody = json && json.Build ? json.Build : json;
-  if (!body || typeof body !== "object") throw new Error("Not a build file");
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Not a build file");
 
   const idToKey = idToKeyMap(tree);
   const alloc = new Map<string, Tag>();
   const ascAlloc = new Set<string>();
-  const notes: Record<string, string> = {};
+  const notes: Record<string, string> = Object.create(null);
 
-  for (const entry of body.passives ?? []) {
+  for (const entry of Array.isArray(body.passives) ? body.passives : []) {
+    if (typeof entry !== "string" && (!entry || typeof entry !== "object")) continue;
     const id = typeof entry === "string" ? entry : entry.id;
     const ws = typeof entry === "string" ? 0 : entry.weapon_set ?? 0;
+    if (typeof id !== "string") continue;
     const key = idToKey.get(id);
     if (!key) continue;
     if (tree.nodes.get(key)?.ascendancyId) ascAlloc.add(key);
     else alloc.set(key, (ws === 1 || ws === 2 ? ws : 0) as Tag);
-    if (typeof entry !== "string" && entry.additional_text) notes[key] = entry.additional_text;
+    if (typeof entry !== "string" && typeof entry.additional_text === "string") notes[key] = entry.additional_text;
   }
 
-  const selectedAsc = body.ascendancy ?? null;
+  const selectedAsc = typeof body.ascendancy === "string" ? body.ascendancy : null;
   const selectedClass = inferClass(tree, selectedAsc, alloc);
 
-  const doc: PlannerDoc = {
-    name: body.name ?? "",
-    author: body.author ?? "",
-    description: body.description ?? "",
-    inventory: Array.isArray(body.inventory_slots) ? body.inventory_slots : [],
-    skills: (Array.isArray(body.skills) ? body.skills : []).map((s) => ({
-      id: s.id,
-      level_interval: s.level_interval,
-      supports: (s.supports ?? []).map((x) =>
-        typeof x === "string"
-          ? { id: x }
-          : { id: x.id, level_interval: x.level_interval, additional_text: x.additional_text }
-      ),
-      additional_text: s.additional_text,
-    })),
-    notes,
-  };
+  // Field types aren't trusted: sanitizeDoc coerces/drops anything malformed.
+  const doc = sanitizeDoc(
+    {
+      name: body.name,
+      author: body.author,
+      description: body.description,
+      inventory: body.inventory_slots,
+      skills: body.skills,
+      notes,
+    },
+    new Set(tree.nodes.keys())
+  );
 
-  return { selectedClass, selectedAsc, alloc, ascAlloc, doc };
+  return sanitizeSelection(tree, { selectedClass, selectedAsc, alloc, ascAlloc, doc });
 }
 
 /** Class from the ascendancy prefix, else the class start that best reaches the allocation. */
