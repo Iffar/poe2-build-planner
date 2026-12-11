@@ -204,6 +204,8 @@ function readSkills(file) {
       skillTypes: types("skillTypes"),
       require: types("requireSkillTypes"),
       exclude: types("excludeSkillTypes"),
+      // Spirit reserved at gem level 1 (persistent skills only).
+      spirit: Number((/spiritReservationFlat = (\d+)/.exec(body) || [])[1] ?? 0),
       family: (/^\tgemFamily = \{\s*"([^"]+)"/m.exec(body) || [])[1] ?? null,
     };
   }
@@ -243,10 +245,16 @@ for (const g of Object.values(gemsLua)) {
       if (!usedLayers.has(layer)) usedLayers.set(layer, usedLayers.size);
       icon = usedLayers.get(layer);
     }
+    const tier = g.Tier ?? 0;
     actives.push({
       ...base,
+      // Uncut Spirit Gems cut into persistent skills at tiers 4, 8 and 14;
+      // Uncut Skill Gems cover the odd tiers (persistent minions included).
+      // Untiered (item/ascendancy) skills go by their Persistent tag.
+      kind: (tier > 0 ? tier % 2 === 0 : tags.includes("Persistent")) ? "spirit" : "skill",
+      spirit: sk.spirit || 0,
       type: g.gemType,
-      tier: g.Tier ?? 0,
+      tier,
       weapon: g.weaponRequirements ?? "",
       types: sk.skillTypes,
       icon,

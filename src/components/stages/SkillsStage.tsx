@@ -26,6 +26,8 @@ const unknownActive = (name: string): ActiveGem => ({
   type: "",
   tags: [],
   desc: "",
+  kind: "skill",
+  spirit: 0,
   tier: 0,
   weapon: "",
   tables: [],
@@ -50,35 +52,58 @@ function LevelRange({ value, onChange }: { value: BuildSkill["level_interval"]; 
 function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => void; owned: Set<string> }) {
   const [attr, setAttr] = useState<Attr | "all">("all");
   const [type, setType] = useState<string>("all");
+  const [kind, setKind] = useState<ActiveGem["kind"]>("skill");
   const [table, setTable] = useState<string>("all");
   const [q, setQ] = useState("");
   const [pick, setPick] = useState<ActiveGem | null>(null);
   const types = useMemo(() => {
     const c = new Map<string, number>();
-    db.actives.forEach((g) => c.set(g.type, (c.get(g.type) ?? 0) + 1));
+    db.actives.forEach((g) => g.kind === kind && c.set(g.type, (c.get(g.type) ?? 0) + 1));
     return [...c.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t);
-  }, [db]);
+  }, [db, kind]);
   const tables = useMemo(() => {
     const c = new Map<string, number>();
-    for (const g of db.actives) for (const t of g.tables.length ? g.tables : [NOT_CUT]) c.set(t, (c.get(t) ?? 0) + 1);
+    for (const g of db.actives) if (g.kind === kind) for (const t of g.tables.length ? g.tables : [NOT_CUT]) c.set(t, (c.get(t) ?? 0) + 1);
     const rank = (t: string) => (t === NOT_CUT ? 999 : TABLE_ORDER.indexOf(t) + 1 || 500);
     return [...c.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
+  }, [db, kind]);
+  const kindCount = useMemo(() => {
+    const c = { skill: 0, spirit: 0 };
+    db.actives.forEach((g) => c[g.kind]++);
+    return c;
   }, [db]);
   const query = useMemo(() => parseQuery(q), [q]);
   const list = useMemo(() => {
     return db.actives.filter(
       (g) =>
+        g.kind === kind &&
         (attr === "all" || g.attr === attr) &&
         (type === "all" || g.type === type) &&
         (table === "all" || (table === NOT_CUT ? g.tables.length === 0 : g.tables.includes(table))) &&
         matchQuery(query, `${g.name} ${g.type} ${g.tags.join(" ")} ${g.tables.join(" ")} ${g.weapon} ${g.desc}`.toLowerCase())
     );
-  }, [db, attr, type, table, query]);
+  }, [db, kind, attr, type, table, query]);
   const shown = (pick && list.includes(pick) ? pick : list[0]) ?? null;
 
   return (
     <div className="bench">
       <div className="bench__browse">
+        <div className="bench__kind" role="tablist" aria-label="Uncut gem">
+          {(["skill", "spirit"] as const).map((k) => (
+            <button
+              key={k}
+              role="tab"
+              aria-selected={kind === k}
+              className={"bench__kind-opt" + (kind === k ? " is-on" : "")}
+              onClick={() => (setKind(k), setTable("all"), setType("all"))}
+            >
+              <span className="bench__kind-label">{k === "skill" ? "Skill gems" : "Spirit gems"}</span>
+              <span className="bench__kind-note">
+                {k === "skill" ? "Attacks, spells, minions" : "Persistent buffs that reserve spirit"}, {kindCount[k]}
+              </span>
+            </button>
+          ))}
+        </div>
         <div className="bench__filters">
           <div className="seg seg--tight" role="radiogroup" aria-label="Attribute">
             {ATTRS.map((a) => (
@@ -120,7 +145,7 @@ function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => vo
           {QUERY_HELP}
         </p>
         <div className="chips" role="radiogroup" aria-label="Gem cutting table">
-          {[["all", db.actives.length] as const, ...tables].map(([t, n]) => (
+          {[["all", kindCount[kind]] as const, ...tables].map(([t, n]) => (
             <button
               key={t}
               role="radio"
@@ -164,7 +189,7 @@ function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => vo
             </div>
             <h2 className="gem-detail__name">{shown.name}</h2>
             <p className="gem-detail__kind">
-              {shown.type} {ATTR_LABEL[shown.attr].toLowerCase()} gem{shown.tier > 0 ? `, tier ${shown.tier}` : ""}
+              {shown.type} {ATTR_LABEL[shown.attr].toLowerCase()} {shown.kind} gem{shown.tier > 0 ? `, tier ${shown.tier}` : ""}
             </p>
             {shown.tags.length > 0 && <p className="gem-detail__tags">{shown.tags.join(", ")}</p>}
             <p className="gem-detail__desc">{shown.desc}</p>
@@ -172,6 +197,7 @@ function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => vo
               {shown.tables.length ? `Cut at the ${listAnd(shown.tables)} table${shown.tables.length > 1 ? "s" : ""}` : "Not cut from uncut gems"}
               {shown.weapon && `. Needs ${shown.weapon.toLowerCase()}`}
             </p>
+            {shown.spirit > 0 && <p className="gem-detail__req">Reserves {shown.spirit} spirit</p>}
             <button className="btn btn--primary gem-detail__cut" onClick={() => onCut(shown)}>
               {owned.has(shown.name) ? `Cut another ${shown.name}` : `Cut ${shown.name}`}
             </button>
