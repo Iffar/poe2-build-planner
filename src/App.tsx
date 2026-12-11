@@ -10,12 +10,13 @@ import SearchPanel from "./components/SearchPanel";
 import VersionPanel from "./components/VersionPanel";
 import Controls from "./components/Controls";
 import HoverLayer, { type HoverHandle } from "./components/HoverLayer";
-import Sidebar, { type TabId } from "./components/Sidebar";
+import TopBar, { type StepId } from "./components/TopBar";
+import Dock, { Meter } from "./components/Dock";
+import SkillsStage from "./components/stages/SkillsStage";
+import GearStage from "./components/stages/GearStage";
 import PassivesPane from "./components/PassivesPane";
 import NotesPanel from "./components/NotesPanel";
 import DetailsStep from "./components/steps/DetailsStep";
-import InventoryStep from "./components/steps/InventoryStep";
-import SkillsStep from "./components/steps/SkillsStep";
 import {
   exportBuild,
   parseBuildFile,
@@ -35,6 +36,7 @@ type Version = "1.0" | "0.5";
 // Keep in sync with --codex-w and the sheet media query in index.css.
 const CODEX_WIDTH = 384;
 const SHEET_BREAKPOINT = 900;
+const TOPBAR_H = 64; // --topbar-h
 
 export default function App() {
   const cameraRef = useRef(new Camera());
@@ -57,9 +59,9 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
-  // Sidebar tab, and whether the sidebar sheet is expanded on narrow screens
-  // (desktop always shows it; CSS ignores `is-open` there).
-  const [tab, setTab] = useState<TabId>("build");
+  // Workflow step that has the stage, and whether the tree dock is expanded
+  // as a sheet on narrow screens (desktop always shows it).
+  const [step, setTab] = useState<StepId>("class");
   const [sheetOpen, setSheetOpen] = useState(false);
 
   // PoB import modal
@@ -184,7 +186,7 @@ export default function App() {
     nonce.current++;
     const covered = window.innerWidth > SHEET_BREAKPOINT ? CODEX_WIDTH : 0;
     const z = zoom ?? cameraRef.current.zoom;
-    setFocusTarget({ x: x - covered / 2 / z, y, zoom, nonce: nonce.current });
+    setFocusTarget({ x: x - covered / 2 / z, y: y - TOPBAR_H / 2 / z, zoom, nonce: nonce.current });
   }, []);
 
   const resetView = useCallback(() => {
@@ -192,7 +194,7 @@ export default function App() {
     const b = trees.current?.[version]?.bounds;
     if (!b) return;
     const visW = cam.vw - (window.innerWidth > SHEET_BREAKPOINT ? CODEX_WIDTH : 0);
-    const fit = Math.min(visW / (b.maxX - b.minX), cam.vh / (b.maxY - b.minY)) * 0.92;
+    const fit = Math.min(visW / (b.maxX - b.minX), (cam.vh - TOPBAR_H) / (b.maxY - b.minY)) * 0.92;
     goTo((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, fit);
   }, [version, goTo]);
 
@@ -283,11 +285,24 @@ export default function App() {
   const startOver = useCallback(() => {
     dispatch({ type: "load", selectedClass: null, selectedAsc: null, alloc: new Map(), ascAlloc: new Set() });
     setDoc(emptyDoc());
-    setTab("build");
+    setTab("class");
     resetView();
   }, [resetView]);
 
   const triggerImport = useCallback(() => setPobModalOpen(true), []);
+
+  // Moving to the passives step brings the class start into view.
+  const goToStep = useCallback(
+    (s: StepId) => {
+      setTab(s);
+      if (s === "passives") {
+        const t = trees.current?.[version];
+        const start = selectedClass != null && t ? t.classStart.get(selectedClass) : null;
+        if (start && cameraRef.current.zoom < 0.2) goTo(start.x, start.y, 0.3);
+      }
+    },
+    [version, selectedClass, goTo]
+  );
 
   const setDocField = useCallback((field: "name" | "author" | "description", value: string) => {
     setDoc((d) => ({ ...d, [field]: value }));
@@ -315,7 +330,7 @@ export default function App() {
         ascAlloc: parsed.ascAlloc,
       });
       setDoc(parsed.doc);
-      setTab(parsed.selectedClass != null ? "passives" : "build");
+      setTab(parsed.selectedClass != null ? "passives" : "class");
       const start = parsed.selectedClass != null ? t.classStart.get(parsed.selectedClass) : null;
       if (start) goTo(start.x, start.y, 0.3);
       else resetView();
@@ -474,53 +489,20 @@ export default function App() {
       ? tree.classes[selectedClass].ascendancies.find((a) => a && a.id === selectedAsc)?.name
       : undefined;
 
-  const panes: Record<TabId, React.ReactNode> = {
-    build: (
-      <DetailsStep
-        author={doc.author}
-        description={doc.description}
-        setField={setDocField}
-        classes={tree.classes}
-        selectedClass={selectedClass}
-        selectedAsc={selectedAsc}
-        newAscIds={newAscIds}
-        onSelectClass={selectClass}
-        onSelectAsc={selectAsc}
-        hasAllocations={alloc.size > 0}
-      />
-    ),
-    passives: (
-      <PassivesPane
-        hasClass={selectedClass != null}
-        mode={mode}
-        setMode={setMode}
-        baseBudget={baseBudget}
-        bonus={bonus}
-        setBaseBudget={setBaseBudget}
-        onClearPassives={clearBuild}
-        canClear={alloc.size > 0 || ascAlloc.size > 0}
-        onChooseClass={() => setTab("build")}
-        search={
-          <SearchPanel
-            query={query}
-            setQuery={setQuery}
-            results={results}
-            total={results.length}
-            diff={diff}
-            diffOn={diffOn}
-            onPick={pickSearch}
-            overrides={activeOverrides}
-          />
-        }
-      />
-    ),
-    skills: <SkillsStep skills={doc.skills} setSkills={setSkills} version={version} />,
-    gear: <InventoryStep inventory={doc.inventory} setInventory={setInventory} selectedAsc={selectedAsc} />,
-    notes: <NotesPanel nodes={notesNodes} notes={doc.notes} setNote={setNote} />,
+  const treeStep = step === "class" || step === "passives";
+  const supports = doc.skills.reduce((n, sk) => n + (sk.supports?.length ?? 0), 0);
+  const gearCount = doc.inventory.filter((x) => x.unique?.trim() || x.hint?.trim()).length;
+  const noteCount = Object.values(doc.notes).filter((v) => v.trim()).length;
+  const done: Record<StepId, string> = {
+    class: className ? (ascName ?? className) : "",
+    skills: doc.skills.length ? `${plural(doc.skills.length, "gem")}, ${plural(supports, "support")}` : "",
+    passives: alloc.size ? `${alloc.size} points, ${ascUsed} ascendancy` : "",
+    gear: gearCount ? `${plural(gearCount, "slot")} planned` : "",
+    notes: noteCount ? plural(noteCount, "note") : "",
   };
 
   return (
-    <div className="app">
+    <div className={"app app--" + step}>
       <TreeCanvas
         tree={tree}
         atlases={atlases}
@@ -545,33 +527,98 @@ export default function App() {
         onPick={handleNodeClick}
       />
 
-      <Sidebar
+      <TopBar
         name={doc.name}
         setName={(v) => setDocField("name", v)}
         lineage={{ cls: className, asc: ascName }}
+        step={step}
+        setStep={goToStep}
+        done={done}
         mainUsed={alloc.size}
         budget={baseBudget + bonus}
-        ascUsed={ascUsed}
-        ascBudget={ASC_BUDGET}
-        set1={setCounts[0]}
-        set2={setCounts[1]}
-        swapMax={SWAP_MAX}
-        noteCount={notedKeys.size}
-        tab={tab}
-        setTab={setTab}
-        open={sheetOpen}
-        setOpen={setSheetOpen}
         onShare={copyShareLink}
         onExport={onExport}
         onImport={triggerImport}
         onStartOver={startOver}
         canExport={selectedClass != null}
-        panes={panes}
       />
 
-      <VersionPanel version={version} setVersion={setVersion} diffOn={diffOn} setDiffOn={toggleDiff} diff={diff} />
+      {step === "class" && (
+        <Dock open={sheetOpen} setOpen={setSheetOpen} label="Class and ascendancy">
+          <DetailsStep
+            author={doc.author}
+            description={doc.description}
+            setField={setDocField}
+            classes={tree.classes}
+            selectedClass={selectedClass}
+            selectedAsc={selectedAsc}
+            newAscIds={newAscIds}
+            onSelectClass={selectClass}
+            onSelectAsc={selectAsc}
+            hasAllocations={alloc.size > 0}
+          />
+          {selectedClass != null && (
+            <button className="btn btn--primary dock__next" onClick={() => goToStep("skills")}>
+              Next: choose your skills
+            </button>
+          )}
+        </Dock>
+      )}
 
-      <Controls camera={cameraRef.current} onReset={resetView} />
+      {step === "passives" && (
+        <Dock open={sheetOpen} setOpen={setSheetOpen} label="Passive tree">
+          <div className="dock__meters">
+            <Meter label="Passive points" used={alloc.size} max={baseBudget + bonus} />
+            <Meter label="Ascendancy" used={ascUsed} max={ASC_BUDGET} tone="asc" />
+            {(setCounts[0] > 0 || setCounts[1] > 0) && (
+              <div className="codex__sets">
+                <Meter label="Weapon set I" used={setCounts[0]} max={SWAP_MAX} tone="set1" />
+                <Meter label="Weapon set II" used={setCounts[1]} max={SWAP_MAX} tone="set2" />
+              </div>
+            )}
+          </div>
+          <PassivesPane
+            hasClass={selectedClass != null}
+            mode={mode}
+            setMode={setMode}
+            baseBudget={baseBudget}
+            bonus={bonus}
+            setBaseBudget={setBaseBudget}
+            onClearPassives={clearBuild}
+            canClear={alloc.size > 0 || ascAlloc.size > 0}
+            onChooseClass={() => goToStep("class")}
+            search={
+              <SearchPanel
+                query={query}
+                setQuery={setQuery}
+                results={results}
+                total={results.length}
+                diff={diff}
+                diffOn={diffOn}
+                onPick={pickSearch}
+                overrides={activeOverrides}
+              />
+            }
+          />
+        </Dock>
+      )}
+
+      {step === "skills" && <SkillsStage skills={doc.skills} setSkills={setSkills} />}
+      {step === "gear" && <GearStage inventory={doc.inventory} setInventory={setInventory} selectedAsc={selectedAsc} />}
+      {step === "notes" && (
+        <div className="stage stage--notes">
+          <div className="notes-stage">
+            <h2 className="gem-detail__name">Notes on your passives</h2>
+            <p className="pane__hint">These show in game next to each allocated notable and keystone.</p>
+            <NotesPanel nodes={notesNodes} notes={doc.notes} setNote={setNote} />
+          </div>
+        </div>
+      )}
+
+      {treeStep && (
+        <VersionPanel version={version} setVersion={setVersion} diffOn={diffOn} setDiffOn={toggleDiff} diff={diff} />
+      )}
+      {treeStep && <Controls camera={cameraRef.current} onReset={resetView} />}
 
       <PobImportModal
         open={pobModalOpen}
@@ -591,6 +638,8 @@ export default function App() {
     </div>
   );
 }
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 function rank(kind: string): number {
   if (kind === "keystone") return 4;

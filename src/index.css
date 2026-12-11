@@ -33,6 +33,8 @@
   --set2: #5cbf6c;
 
   --codex-w: 384px; /* keep in sync with CODEX_WIDTH in App.tsx */
+  --topbar-h: 64px; /* keep in sync with TOPBAR_H in App.tsx */
+  --unique: #d9894a;
 
   --font-display: "IM Fell English", "Iowan Old Style", Georgia, serif;
   --font-body: "Alegreya Sans", "Gill Sans", "Segoe UI", sans-serif;
@@ -281,7 +283,7 @@ button:disabled {
 .codex {
   position: absolute;
   z-index: 50;
-  top: 0;
+  top: var(--topbar-h);
   left: 0;
   bottom: 0;
   width: var(--codex-w);
@@ -728,7 +730,7 @@ button:disabled {
 .patch {
   position: absolute;
   z-index: 50;
-  top: 16px;
+  top: calc(var(--topbar-h) + 14px);
   right: 16px;
   display: flex;
   flex-direction: column;
@@ -1393,6 +1395,828 @@ textarea.note-item__input {
 }
 
 
+/* ---- Top bar: build identity, the planning steps, build actions -------- */
+
+.topbar {
+  position: absolute;
+  z-index: 60;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--topbar-h);
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) auto minmax(200px, 1fr);
+  align-items: center;
+  gap: 20px;
+  padding: 0 18px;
+  background: linear-gradient(#1c1814, #12100d);
+  box-shadow: 0 1px 0 #050404, 0 2px 0 var(--bronze-lo), 0 3px 0 rgba(196, 151, 90, 0.2), 0 14px 30px -10px rgba(0, 0, 0, 0.8);
+}
+.topbar__id {
+  min-width: 0;
+}
+.topbar__name {
+  display: block;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  font-family: var(--font-display);
+  font-size: 23px;
+  line-height: 1.1;
+  color: var(--ember);
+  text-overflow: ellipsis;
+}
+.topbar__name::placeholder {
+  color: var(--bronze);
+}
+.topbar__name:hover {
+  border-bottom-color: var(--bronze-lo);
+}
+.topbar__name:focus {
+  outline: none;
+  border-bottom-color: var(--bronze-hi);
+}
+.topbar__lineage {
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--vellum);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar__muted {
+  color: var(--ash-lo);
+}
+.topbar__tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.topbar__points {
+  display: grid;
+  justify-items: end;
+  line-height: 1.1;
+  margin-right: 6px;
+}
+.topbar__pts {
+  font-weight: 700;
+  font-size: 16px;
+}
+.topbar__ptsl {
+  font-size: 12px;
+  color: var(--ash);
+}
+.topbar__points.is-over .topbar__pts {
+  color: var(--blood);
+}
+
+/* the planning steps: a numbered sequence, so the numbers carry meaning */
+.steps ol {
+  display: flex;
+  list-style: none;
+  gap: 2px;
+}
+.step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: var(--topbar-h);
+  padding: 0 14px;
+  text-align: left;
+  color: var(--ash);
+}
+.step__n {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--bronze-lo);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ash);
+}
+.step__text {
+  display: grid;
+  line-height: 1.15;
+}
+.step__label {
+  font-family: var(--font-display);
+  font-size: 18px;
+}
+.step__status {
+  font-size: 12px;
+  color: var(--ash-lo);
+  max-width: 150px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.step:hover {
+  color: var(--vellum);
+}
+.step.is-done .step__n {
+  background: var(--bronze-lo);
+  color: var(--ember);
+}
+.step.is-on {
+  color: var(--ember);
+}
+.step.is-on .step__n {
+  background: linear-gradient(#a57d46, #6f5330);
+  box-shadow: 0 0 12px -2px rgba(236, 194, 135, 0.6);
+  color: #1a120a;
+}
+.step.is-on::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 2px;
+  background: var(--bronze-hi);
+  box-shadow: 0 0 10px rgba(236, 194, 135, 0.5);
+}
+
+.menu {
+  position: relative;
+}
+.menu__pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 70;
+  display: grid;
+  min-width: 270px;
+  padding: 6px;
+  background: var(--slab);
+  box-shadow: 0 0 0 1px var(--bronze), 0 0 0 2px #000, 0 20px 40px -10px #000;
+}
+.menu__pop button {
+  padding: 9px 12px;
+  text-align: left;
+  font-size: 15px;
+  color: var(--vellum);
+}
+.menu__pop button:hover:not(:disabled) {
+  background: var(--slab-3);
+  color: var(--ember);
+}
+.menu__pop button:disabled {
+  opacity: 0.4;
+}
+.menu__pop .is-danger {
+  color: var(--blood);
+}
+
+.dock__meters {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.dock__next {
+  margin-top: 18px;
+  width: 100%;
+}
+
+/* ---- Stages: the active step owns the screen ---------------------------- */
+
+.stage {
+  position: absolute;
+  z-index: 45;
+  top: var(--topbar-h);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(80% 60% at 55% 0%, rgba(196, 151, 90, 0.07), transparent 60%),
+    linear-gradient(#14110e, #0d0b09);
+}
+.stage__loading {
+  padding: 40px;
+  color: var(--ash);
+}
+.stage--skills {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chips .chip {
+  background: var(--slab-2);
+}
+
+/* your gems, down the left */
+.gem-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 22px 16px;
+  background: rgba(0, 0, 0, 0.25);
+  border-right: 1px solid var(--bronze-lo);
+}
+.gem-rail__title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 22px;
+  color: var(--ember);
+}
+.gem-rail__list {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.gem-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  background: var(--slab-2);
+  box-shadow: var(--edge);
+  border-radius: 2px;
+}
+.gem-card:hover {
+  box-shadow: 0 0 0 1px var(--bronze), inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+.gem-card.is-on {
+  background: linear-gradient(90deg, rgba(196, 151, 90, 0.16), var(--slab-2) 70%);
+  box-shadow: 0 0 0 1px var(--bronze-hi), inset 3px 0 0 var(--bronze-hi);
+}
+.gem-card__body {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.gem-card__name {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gem-card__sockets {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.mini-socket {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  margin: 1px;
+  background: #080706;
+  box-shadow: inset 0 0 0 1px var(--bronze-lo);
+}
+
+/* the gem icon, in a bezel tinted by attribute */
+.gem-icon {
+  flex: none;
+  display: inline-block;
+  border-radius: 50%;
+  background-color: #080706;
+  background-repeat: no-repeat;
+  box-shadow: 0 0 0 2px #000, 0 0 0 3px var(--gem-tone, var(--bronze)), 0 0 14px -2px var(--gem-glow, transparent);
+}
+.gem-icon--str {
+  --gem-tone: #a8473a;
+  --gem-glow: rgba(224, 87, 75, 0.45);
+}
+.gem-icon--dex {
+  --gem-tone: #4c9a57;
+  --gem-glow: rgba(92, 191, 108, 0.45);
+}
+.gem-icon--int {
+  --gem-tone: #5470c4;
+  --gem-glow: rgba(110, 140, 240, 0.45);
+}
+
+/* the bench: browse on the left, read and cut on the right */
+.bench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  min-height: 0;
+}
+.bench__browse {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 22px 24px 0;
+}
+.bench__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.bench__search {
+  flex: 1;
+  min-width: 220px;
+}
+.seg__opt--str.is-on {
+  color: #ff9a8c;
+  box-shadow: inset 0 -2px 0 var(--set1);
+}
+.seg__opt--dex.is-on {
+  color: #8fe39c;
+  box-shadow: inset 0 -2px 0 var(--set2);
+}
+.seg__opt--int.is-on {
+  color: #a9b8ff;
+  box-shadow: inset 0 -2px 0 #6e8cf0;
+}
+.bench__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  align-content: start;
+  gap: 8px;
+  overflow-y: auto;
+  min-height: 0;
+  padding: 4px 4px 24px;
+}
+.gem-tile {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 12px 6px 10px;
+  border-radius: 2px;
+  background: rgba(33, 28, 23, 0.6);
+  box-shadow: inset 0 0 0 1px rgba(74, 58, 36, 0.6);
+}
+.gem-tile:hover {
+  background: var(--slab-2);
+  box-shadow: inset 0 0 0 1px var(--bronze);
+}
+.gem-tile.is-on {
+  background: var(--slab-3);
+  box-shadow: inset 0 0 0 1px var(--bronze-hi), 0 0 18px -6px rgba(236, 194, 135, 0.5);
+}
+.gem-tile__name {
+  font-size: 13px;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--vellum);
+}
+.gem-tile.is-owned .gem-tile__name::after {
+  content: " ·";
+  color: var(--bronze-hi);
+}
+
+.bench__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 26px 24px;
+  background: linear-gradient(180deg, rgba(36, 30, 24, 0.9), rgba(20, 17, 14, 0.9));
+  border-left: 1px solid var(--bronze-lo);
+}
+.gem-hero {
+  display: grid;
+  place-items: center;
+  width: 168px;
+  height: 168px;
+  margin: 0 auto 4px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--hero-glow, rgba(196, 151, 90, 0.25)), transparent);
+}
+.gem-hero--str {
+  --hero-glow: rgba(224, 87, 75, 0.3);
+}
+.gem-hero--dex {
+  --hero-glow: rgba(92, 191, 108, 0.28);
+}
+.gem-hero--int {
+  --hero-glow: rgba(110, 140, 240, 0.32);
+}
+.gem-detail__name {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 30px;
+  line-height: 1.1;
+  color: var(--ember);
+}
+.bench__detail .gem-detail__name,
+.bench__detail .gem-detail__kind {
+  text-align: center;
+}
+.gem-detail__kind {
+  color: var(--ash);
+  font-size: 14px;
+}
+.gem-detail__tags {
+  text-align: center;
+  font-size: 13px;
+  color: var(--bronze-hi);
+}
+.gem-detail__desc {
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--mod-blue);
+  user-select: text;
+}
+.gem-detail__desc--clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.gem-detail__req {
+  font-size: 14px;
+  color: var(--ash);
+}
+.gem-detail__cut {
+  margin-top: 6px;
+}
+
+/* socketing a cut gem */
+.socketing {
+  overflow-y: auto;
+  padding-bottom: 24px;
+}
+.socketing__gem {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.socketing__gem .gem-hero {
+  width: 132px;
+  height: 132px;
+  margin: 0;
+  flex: none;
+}
+.socketing__title {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.sockets {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  padding: 18px 0 8px;
+  position: relative;
+}
+/* the link between sockets, like a gem's chain */
+.sockets::before {
+  content: "";
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 50px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--bronze-lo) 10%, var(--bronze-lo) 90%, transparent);
+}
+.socket {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 4px;
+}
+.socket__ring {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 40%, #1d1813, #060505);
+  box-shadow: 0 0 0 1px #000, 0 0 0 3px var(--bronze-lo), inset 0 3px 8px rgba(0, 0, 0, 0.9);
+  transition: box-shadow 0.15s;
+}
+.socket:hover:not(:disabled) .socket__ring {
+  box-shadow: 0 0 0 1px #000, 0 0 0 3px var(--bronze), inset 0 3px 8px rgba(0, 0, 0, 0.9);
+}
+.socket.is-on .socket__ring {
+  box-shadow: 0 0 0 1px #000, 0 0 0 3px var(--bronze-hi), 0 0 18px rgba(236, 194, 135, 0.45), inset 0 3px 8px rgba(0, 0, 0, 0.9);
+}
+.socket:disabled {
+  opacity: 0.35;
+}
+.socket__name {
+  font-size: 13px;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--ash);
+}
+.socket.is-filled .socket__name {
+  color: var(--vellum);
+}
+.socket.is-on .socket__name {
+  color: var(--ember);
+}
+.socketing__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 640px;
+}
+.socketing__detail .btn--quiet {
+  align-self: flex-start;
+  padding-left: 0;
+}
+
+.lvl-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--ash);
+}
+.lvl-range input {
+  width: 56px;
+  padding: 5px 8px;
+  background: var(--basalt);
+  border: 0;
+  box-shadow: var(--edge);
+  color: var(--vellum);
+  text-align: right;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--ash);
+}
+.check input {
+  accent-color: var(--bronze-hi);
+}
+
+.supports-pick__list {
+  display: grid;
+  margin: 0 -10px;
+}
+.support-row {
+  display: flex;
+  gap: 12px;
+  padding: 10px;
+  text-align: left;
+  border-bottom: 1px solid rgba(74, 58, 36, 0.5);
+}
+.support-row:hover:not(:disabled) {
+  background: rgba(196, 151, 90, 0.07);
+}
+.support-row .support-stone {
+  flex: none;
+  margin-top: 2px;
+}
+.support-row__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.support-row__name {
+  font-weight: 700;
+  color: var(--vellum);
+}
+.support-row__flag {
+  margin-left: 8px;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--bronze-hi);
+}
+.support-row__flag.is-bad {
+  color: var(--blood);
+}
+.support-row__desc {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--mod-blue);
+  opacity: 0.9;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.support-row.is-incompatible {
+  opacity: 0.55;
+}
+.support-row.is-here {
+  opacity: 0.45;
+}
+
+/* ---- Gear: a paper doll and an item browser ------------------------------ */
+
+.stage--gear {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+}
+.doll-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  overflow-y: auto;
+}
+.doll {
+  --cell: clamp(46px, 6.2vh, 64px);
+  display: grid;
+  grid-template-columns: repeat(8, var(--cell));
+  grid-template-rows: repeat(6, var(--cell));
+  grid-template-areas:
+    "wpn wpn . helm helm amu off off"
+    "wpn wpn . helm helm . off off"
+    "wpn wpn ring1 body body ring2 off off"
+    "wpn wpn . body body . off off"
+    "glov glov ring3 body body . boot boot"
+    "glov glov . belt belt . boot boot";
+  gap: 8px;
+  padding: 22px;
+  background:
+    radial-gradient(60% 50% at 50% 45%, rgba(196, 151, 90, 0.08), transparent 70%),
+    #0f0d0b;
+  box-shadow: 0 0 0 1px var(--bronze-lo), 0 0 0 2px #000, inset 0 0 60px rgba(0, 0, 0, 0.7);
+}
+.doll__slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  padding: 6px;
+  color: var(--bronze);
+  background: linear-gradient(145deg, #1a1612, #0b0a08);
+  box-shadow: inset 0 0 0 1px var(--bronze-lo), inset 0 2px 10px rgba(0, 0, 0, 0.8);
+  transition: box-shadow 0.15s, color 0.15s;
+}
+.doll__slot:hover {
+  color: var(--bronze-hi);
+  box-shadow: inset 0 0 0 1px var(--bronze), inset 0 2px 10px rgba(0, 0, 0, 0.8);
+}
+.doll__slot.is-on {
+  color: var(--ember);
+  box-shadow: inset 0 0 0 1px var(--bronze-hi), 0 0 16px -4px rgba(236, 194, 135, 0.55);
+}
+.doll__slot.is-unique {
+  color: var(--unique);
+  background: linear-gradient(145deg, #2a1a10, #0f0a07);
+}
+.doll__slot.is-planned {
+  color: var(--vellum);
+}
+.doll__label {
+  font-size: 12px;
+  line-height: 1.15;
+  text-align: center;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.doll__slot.is-unique .doll__label {
+  color: var(--unique);
+  font-weight: 700;
+}
+.doll__hint {
+  text-align: center;
+}
+
+.gear-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 26px 24px;
+  background: linear-gradient(180deg, rgba(36, 30, 24, 0.9), rgba(20, 17, 14, 0.9));
+  border-left: 1px solid var(--bronze-lo);
+}
+.gear-pick .btn--quiet {
+  align-self: flex-start;
+  padding-left: 0;
+}
+
+/* an item plate, laid out like a tooltip */
+.item-plate {
+  text-align: center;
+  background: rgba(8, 7, 6, 0.95);
+  box-shadow: 0 0 0 1px #5a3a20, 0 0 0 2px #000;
+  padding-bottom: 12px;
+}
+.item-plate__head {
+  display: grid;
+  padding: 10px 14px 9px;
+  background: linear-gradient(#3a2414, rgba(58, 36, 20, 0.2));
+  border-bottom: 1px solid #5a3a20;
+}
+.item-plate__name {
+  font-family: var(--font-display);
+  font-size: 21px;
+  color: var(--unique);
+}
+.item-plate__base {
+  font-family: var(--font-display);
+  font-size: 16px;
+  color: #c9a27c;
+}
+.item-plate__req {
+  padding: 6px 14px 0;
+  font-size: 13px;
+  color: var(--ash);
+}
+.item-plate__mods {
+  list-style: none;
+  padding: 8px 14px 0;
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--mod-blue);
+  user-select: text;
+}
+
+.uniq-list {
+  display: grid;
+  margin: 0 -10px;
+}
+.uniq-row {
+  display: grid;
+  gap: 2px;
+  padding: 9px 10px;
+  text-align: left;
+  border-bottom: 1px solid rgba(74, 58, 36, 0.5);
+}
+.uniq-row:hover {
+  background: rgba(196, 151, 90, 0.07);
+}
+.uniq-row.is-on {
+  background: rgba(217, 137, 74, 0.1);
+  box-shadow: inset 3px 0 0 var(--unique);
+}
+.uniq-row__head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.uniq-row__name {
+  font-weight: 700;
+  color: var(--unique);
+}
+.uniq-row__base {
+  font-size: 13px;
+  color: var(--ash);
+}
+.uniq-row__mods {
+  font-size: 13px;
+  color: var(--mod-blue);
+  opacity: 0.85;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- Notes ---------------------------------------------------------------- */
+
+.stage--notes {
+  overflow-y: auto;
+}
+.notes-stage {
+  display: grid;
+  gap: 12px;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 32px 24px 48px;
+}
+
+/* ---- Laptop widths: tighter steps and side panels ------------------------ */
+
+@media (max-width: 1280px) {
+  .step {
+    padding: 0 9px;
+  }
+  .step__status {
+    display: none;
+  }
+  .topbar__points {
+    display: none;
+  }
+  .bench {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+  .stage--skills {
+    grid-template-columns: 250px minmax(0, 1fr);
+  }
+  .stage--gear {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+}
+
 /* ---- Narrow screens: the ledger becomes a bottom sheet ------------------ */
 /* Keep the 900px breakpoint in sync with SHEET_BREAKPOINT in App.tsx. */
 
@@ -1402,7 +2226,7 @@ textarea.note-item__input {
     right: 0;
     width: auto;
     height: 76vh;
-    max-height: calc(100% - 60px);
+    max-height: calc(100% - var(--topbar-h) - 40px);
     border-top: 1px solid var(--bronze);
     box-shadow: 0 -18px 40px -12px rgba(0, 0, 0, 0.85);
     transform: translateY(calc(100% - 218px));
@@ -1485,4 +2309,124 @@ textarea.note-item__input {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--bronze);
+}
+
+.bench__tier {
+  grid-column: 1 / -1;
+  margin-top: 10px;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 18px;
+  color: var(--bronze-hi);
+  border-bottom: 1px solid var(--bronze-lo);
+  padding-bottom: 4px;
+}
+.bench__tier:first-child {
+  margin-top: 0;
+}
+
+/* ---- Phones: steps get their own row; stages stack ---------------------- */
+
+@media (max-width: 900px) {
+  :root {
+    --topbar-h: 108px;
+  }
+  .topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 58px 50px;
+    gap: 0 10px;
+    padding: 0 12px;
+  }
+  .topbar__name {
+    font-size: 20px;
+  }
+  .steps {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    overflow-x: auto;
+    margin: 0 -12px;
+    border-top: 1px solid var(--bronze-lo);
+  }
+  .steps ol {
+    justify-content: space-between;
+    min-width: max-content;
+    padding: 0 6px;
+  }
+  .step {
+    height: 50px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .step__label {
+    font-size: 16px;
+  }
+  .topbar__tools .btn {
+    padding: 6px 10px;
+  }
+  .stage {
+    overflow-y: auto;
+  }
+  .stage--skills,
+  .stage--gear,
+  .bench {
+    display: flex;
+    flex-direction: column;
+  }
+  .stage--skills > *,
+  .stage--gear > *,
+  .bench > *,
+  .bench__browse > * {
+    flex: none;
+  }
+  .gem-rail {
+    border-right: 0;
+    border-bottom: 1px solid var(--bronze-lo);
+    padding: 14px 12px;
+  }
+  .gem-rail__list {
+    display: flex;
+    overflow-x: auto;
+  }
+  .gem-rail__list li {
+    flex: 0 0 210px;
+  }
+  .bench__browse {
+    padding: 14px 12px 0;
+  }
+  .bench__grid {
+    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+    max-height: 60vh;
+  }
+  .bench__detail,
+  .gear-pick {
+    border-left: 0;
+    border-top: 1px solid var(--bronze-lo);
+    padding: 18px 14px 28px;
+    overflow: visible;
+  }
+  .sockets {
+    gap: 4px;
+  }
+  .socket__ring {
+    width: 52px;
+    height: 52px;
+  }
+  .sockets::before {
+    top: 42px;
+  }
+  .socketing__gem .gem-hero {
+    width: 96px;
+    height: 96px;
+  }
+  .doll-wrap {
+    padding: 14px 8px;
+  }
+  .doll {
+    --cell: min(36px, calc((100vw - 90px) / 8));
+    gap: 5px;
+    padding: 10px;
+  }
+  .doll__label {
+    font-size: 10px;
+  }
 }
