@@ -13,6 +13,8 @@ interface Props {
   override?: NodeOverride;
   className?: string;
   note?: string;
+  // "+5 to any Attribute" passives: the pick (0/1/2), null = not picked, undefined = not such a node
+  attrPick?: number | null;
   cost?: CostInfo | null;
 }
 
@@ -23,7 +25,9 @@ const DIFF_LABEL: Record<string, string> = {
   renamed: "Renamed in 1.0",
 };
 
-export default function Tooltip({ node, x, y, diff, diffOn, override, className, note, cost }: Props) {
+const PICK = ["Strength", "Dexterity", "Intelligence"];
+
+export default function Tooltip({ node, x, y, diff, diffOn, override, className, note, cost, attrPick }: Props) {
   const left = Math.min(x + 20, window.innerWidth - 360);
   const top = Math.min(y + 20, window.innerHeight - 280);
   const kindClass =
@@ -50,6 +54,16 @@ export default function Tooltip({ node, x, y, diff, diffOn, override, className,
               {line}
             </div>
           ))
+      )}
+      {attrPick !== undefined && (
+        <div className="tooltip__pick">
+          {attrPick != null ? (
+            <span className={`tooltip__pickv tooltip__pickv--${attrPick}`}>Picked: {PICK[attrPick]}</span>
+          ) : (
+            <span>No attribute picked</span>
+          )}
+          <span className="tooltip__keys">Hold 1 Str · 2 Dex · 3 Int and click</span>
+        </div>
       )}
       {node.variants && node.variants.length > 0 && (
         <>

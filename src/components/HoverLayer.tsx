@@ -13,6 +13,8 @@ interface Props {
   overrides: Map<string, NodeOverride> | null;
   className?: string;
   notes: Record<string, string>;
+  attrPicks: Map<string, number>;
+  isAttrNode: (n: TreeNode) => boolean;
 }
 
 /**
@@ -21,7 +23,7 @@ interface Props {
  * not on every pixel of movement.
  */
 const HoverLayer = forwardRef<HoverHandle, Props>(function HoverLayer(
-  { diff, diffOn, overrides, className, notes },
+  { diff, diffOn, overrides, className, notes, attrPicks, isAttrNode },
   ref
 ) {
   const [h, setH] = useState<{ node: TreeNode; x: number; y: number; cost: CostInfo | null } | null>(null);
@@ -55,6 +57,7 @@ const HoverLayer = forwardRef<HoverHandle, Props>(function HoverLayer(
       className={className}
       note={notes[h.node.key]}
       cost={h.cost}
+      attrPick={isAttrNode(h.node) ? attrPicks.get(h.node.key) ?? null : undefined}
     />
   );
 });

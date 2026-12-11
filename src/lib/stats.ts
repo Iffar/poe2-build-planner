@@ -9,7 +9,8 @@
 import type { BuildInventorySlot, BuildSkill } from "./buildFile";
 import type { ActiveGem, GemDb, ItemDb, UniqueItem } from "./gemDb";
 import type { Tag } from "./buildState";
-import type { ClassInfo, NodeOverride, ParsedTree } from "../types";
+import type { AttrPick } from "./shareLink";
+import type { ClassInfo, NodeOverride, ParsedTree, TreeNode } from "../types";
 
 /** A value that may be a range (uniques roll), as [low, high]. */
 export type R = [number, number];
@@ -21,7 +22,6 @@ const mulInc = (a: R, inc: R): R => [a[0] * (1 + inc[0] / 100), a[1] * (1 + inc[
 export interface StatSettings {
   level: number | null; // null = from points spent
   weaponSet: 1 | 2;
-  attrPicks: [number, number, number]; // "+5 to any Attribute" nodes put in str/dex/int
   resPenalty: number; // e.g. -60 late game; 0 = none
   questSpirit: number;
 }
@@ -29,10 +29,16 @@ export interface StatSettings {
 export const defaultStatSettings = (): StatSettings => ({
   level: null,
   weaponSet: 1,
-  attrPicks: [0, 0, 0],
   resPenalty: 0,
   questSpirit: 100,
 });
+
+const ANY_ATTR = /^\+(\d+) to any \[?Attributes?\|?(?:Attributes?)?\]?$/i;
+
+/** A "+5 to any Attribute" passive, where the player picks Str, Dex or Int. */
+export const isAnyAttrNode = (n: TreeNode) => n.stats.length === 1 && ANY_ATTR.test(n.stats[0]);
+
+export const ATTR_NAMES = ["Strength", "Dexterity", "Intelligence"] as const;
 
 // ---- parsing ---------------------------------------------------------------
 
@@ -106,7 +112,7 @@ export interface Check {
 export interface StatSheet {
   level: number;
   attrs: { str: R; dex: R; int: R };
-  anyAttr: { nodes: number; each: number; unassigned: number };
+  anyAttr: { nodes: number; each: number; picked: [number, number, number]; unpicked: string[] };
   life: R;
   mana: R;
   es: R;
@@ -250,6 +256,7 @@ export interface StatInput {
   overrides: Map<string, NodeOverride> | null;
   alloc: Map<string, Tag>;
   ascAlloc: Set<string>;
+  attrPicks: Map<string, AttrPick>;
   inventory: BuildInventorySlot[];
   skills: BuildSkill[];
   itemDb: ItemDb | null | undefined;
@@ -267,13 +274,21 @@ export function computeStats(inp: StatInput): StatSheet {
   const sources: Source[] = [];
 
   let nPassive = 0;
+  const picked: [number, number, number] = [0, 0, 0];
+  const unpicked: string[] = [];
   for (const [key, tag] of inp.alloc) {
     if (tag !== 0 && tag !== st.weaponSet) continue;
     const n = tree.nodes.get(key);
     if (!n) continue;
     const ov = inp.overrides?.get(key);
-    const lines = ov?.stats ?? n.stats;
+    let lines = ov?.stats ?? n.stats;
     if (!lines.length) continue;
+    const pk = inp.attrPicks.get(key);
+    if (pk != null && isAnyAttrNode(n)) {
+      const v = ANY_ATTR.exec(n.stats[0])![1];
+      lines = [`+${v} to ${ATTR_NAMES[pk]}`];
+      picked[pk]++;
+    } else if (isAnyAttrNode(n)) unpicked.push(key);
     nPassive++;
     sources.push({ label: ov?.name || n.name || "Passive", kind: "passive", lines });
   }
@@ -368,18 +383,10 @@ export function computeStats(inp: StatInput): StatSheet {
   // Attributes.
   const cls = inp.cls;
   const anyEach = anyNodes ? (g("+# to any attribute")[0] + g("+# to any attributes")[0]) / anyNodes : 5;
-  const picks = st.attrPicks.map((x) => Math.max(0, x));
-  const pickTotal = picks[0] + picks[1] + picks[2];
-  const scaleDown = pickTotal > anyNodes && pickTotal > 0 ? anyNodes / pickTotal : 1;
-  const pick = (i: number): R => {
-    const v = Math.floor(picks[i] * scaleDown) * anyEach;
-    return [v, v];
-  };
   const all = g("+# to all attributes");
-  const str = add([cls?.base_str ?? 0, cls?.base_str ?? 0], g("+# to strength"), all, g("+# to strength and dexterity"), g("+# to strength and intelligence"), pick(0));
-  const dex = add([cls?.base_dex ?? 0, cls?.base_dex ?? 0], g("+# to dexterity"), all, g("+# to strength and dexterity"), g("+# to dexterity and intelligence"), pick(1));
-  const int = add([cls?.base_int ?? 0, cls?.base_int ?? 0], g("+# to intelligence"), all, g("+# to strength and intelligence"), g("+# to dexterity and intelligence"), pick(2));
-  const assigned = Math.min(anyNodes, pickTotal);
+  const str = add([cls?.base_str ?? 0, cls?.base_str ?? 0], g("+# to strength"), all, g("+# to strength and dexterity"), g("+# to strength and intelligence"));
+  const dex = add([cls?.base_dex ?? 0, cls?.base_dex ?? 0], g("+# to dexterity"), all, g("+# to strength and dexterity"), g("+# to dexterity and intelligence"));
+  const int = add([cls?.base_int ?? 0, cls?.base_int ?? 0], g("+# to intelligence"), all, g("+# to strength and intelligence"), g("+# to dexterity and intelligence"));
 
   // Pools.
   const L = level;
@@ -453,7 +460,7 @@ export function computeStats(inp: StatInput): StatSheet {
   return {
     level: L,
     attrs: { str, dex, int },
-    anyAttr: { nodes: anyNodes, each: anyEach, unassigned: anyNodes - assigned },
+    anyAttr: { nodes: anyNodes + picked[0] + picked[1] + picked[2], each: anyEach, picked, unpicked },
     life,
     mana,
     es,

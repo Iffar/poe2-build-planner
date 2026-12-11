@@ -33,6 +33,7 @@ interface Props {
   weaponTag: Map<string, 1 | 2>;
   ascOffset: { dx: number; dy: number } | null;
   notedKeys: Set<string>;
+  attrPicks: Map<string, number>;
   planKeys: Set<string>;
   planEdges: Set<string>;
   planTargets: Set<string>;
@@ -40,7 +41,7 @@ interface Props {
   /** Path to highlight + point cost for a hovered node (changes with the build). */
   describeHover: (node: TreeNode) => HoverInfo | null;
   onHover: (node: TreeNode | null, clientX: number, clientY: number, cost: CostInfo | null) => void;
-  onPick: (node: TreeNode | null) => void;
+  onPick: (node: TreeNode | null, touch?: boolean) => void;
   /** Right-click: add/remove the node as a route-planner target. */
   onPlanToggle: (node: TreeNode) => void;
 }
@@ -193,6 +194,7 @@ function TreeCanvas(props: Props) {
           previewEdges: null,
           previewTag: 0,
           notedKeys: p.notedKeys,
+          attrPicks: p.attrPicks,
           planKeys: p.planKeys,
           planEdges: p.planEdges,
           planTargets: p.planTargets,
@@ -345,7 +347,7 @@ function TreeCanvas(props: Props) {
           inspect(null, 0, 0);
         } else if (tapSel.current === hit.key) {
           // touch: second tap on the same node confirms allocation
-          p.onPick(hit);
+          p.onPick(hit, true);
           tapSel.current = null;
           inspect(hit, e.clientX, e.clientY); // refresh details for the new state
         } else {

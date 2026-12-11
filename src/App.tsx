@@ -27,7 +27,8 @@ import Dock, { Meter } from "./components/Dock";
 import SkillsStage from "./components/stages/SkillsStage";
 import GearStage from "./components/stages/GearStage";
 import StatsStage from "./components/stages/StatsStage";
-import { defaultStatSettings, type StatSettings } from "./lib/stats";
+import { defaultStatSettings, isAnyAttrNode, type StatSettings } from "./lib/stats";
+import AttrChooser from "./components/AttrChooser";
 import PassivesPane from "./components/PassivesPane";
 import NotesPanel from "./components/NotesPanel";
 import DetailsStep from "./components/steps/DetailsStep";
@@ -44,7 +45,7 @@ import { importPobString } from "./lib/pobImport";
 import { isPobExport } from "./lib/pobDecode";
 import PobImportModal from "./components/PobImportModal";
 import { sanitizeSelection, clampBudget, MAX_IMPORT_BYTES } from "./lib/sanitize";
-import { readBuildFromHash, writeBuildToHash, isEmptyBuild, type SharedBuild } from "./lib/shareLink";
+import { readBuildFromHash, writeBuildToHash, isEmptyBuild, type AttrPick, type SharedBuild } from "./lib/shareLink";
 
 type Version = "1.0" | "0.5";
 // Keep in sync with --codex-w and the sheet media query in index.css.
@@ -87,10 +88,21 @@ export default function App() {
   const [doc, setDoc] = useState<PlannerDoc>(emptyDoc());
   // Stats step inputs (level, weapon set, "+5 to any Attribute" split…).
   const [statSettings, setStatSettings] = useState<StatSettings>(defaultStatSettings);
+  // Str/Dex/Int picked on "+5 to any Attribute" passives (node key → pick).
+  // Picks on nodes that are no longer allocated are ignored, so they come
+  // back if the node is re-allocated.
+  const [attrPicksRaw, setAttrPicks] = useState<Map<string, AttrPick>>(() => new Map());
+  const [chooser, setChooser] = useState<{ key: string; x: number; y: number } | null>(null);
+  const hoveredRef = useRef<TreeNode | null>(null);
 
   // all selection + build-planner state in one reducer
   const [build, dispatch] = useReducer(buildReducer, initialBuild);
   const { selectedClass, selectedAsc, mode, alloc, ascAlloc, baseBudget } = build;
+  const attrPicks = useMemo(() => {
+    const m = new Map<string, AttrPick>();
+    for (const [k, a] of attrPicksRaw) if (alloc.has(k)) m.set(k, a);
+    return m;
+  }, [attrPicksRaw, alloc]);
 
   // Route planner: target passives to reach as cheaply as possible (not saved
   // in the build). While `planning`, clicks add/remove targets.
@@ -103,8 +115,8 @@ export default function App() {
 
   // ---- share link: keep #b=… in the address bar in sync with the build ----
   const currentShare = useCallback(
-    (): SharedBuild => ({ version, selectedClass, selectedAsc, baseBudget, alloc, ascAlloc }),
-    [version, selectedClass, selectedAsc, baseBudget, alloc, ascAlloc]
+    (): SharedBuild => ({ version, selectedClass, selectedAsc, baseBudget, alloc, ascAlloc, attrPicks }),
+    [version, selectedClass, selectedAsc, baseBudget, alloc, ascAlloc, attrPicks]
   );
   useEffect(() => {
     if (!hashRestored.current) return;
@@ -167,6 +179,13 @@ export default function App() {
           alloc: shared.alloc,
           ascAlloc: shared.ascAlloc,
         });
+        const picks = new Map<string, AttrPick>();
+        const pt = shared.version === "1.0" ? t05 : t04;
+        for (const [k, a] of fromHash?.attrPicks ?? []) {
+          const n = pt.nodes.get(k);
+          if (n && shared.alloc.has(k) && isAnyAttrNode(n) && a >= 0 && a <= 2) picks.set(k, a);
+        }
+        setAttrPicks(picks);
         if (shared.selectedClass != null) setTab("passives");
         const t = shared.version === "1.0" ? t05 : t04;
         const start = shared.selectedClass != null ? t.classStart.get(shared.selectedClass) : null;
@@ -267,7 +286,7 @@ export default function App() {
 
   // click a node: allocate, or switch ascendancy / focus when not allocatable
   const handleNodeClick = useCallback(
-    (node: TreeNode | null) => {
+    (node: TreeNode | null, touch?: boolean) => {
       if (!node) {
         setFocusKey(null);
         return;
@@ -285,6 +304,21 @@ export default function App() {
       if (planning && canPlan(t, node)) {
         togglePlanTarget(node.key);
         return;
+      }
+      if (isAnyAttrNode(node)) {
+        const held = heldAttr.current;
+        if (held != null) {
+          // Holding 1/2/3: pick (allocating first if needed); never unallocates.
+          if (!alloc.has(node.key)) dispatch({ type: "clickNode", node, tree: t });
+          setAttrPicks((m) => new Map(m).set(node.key, held));
+          return;
+        }
+        if (touch && alloc.has(node.key)) {
+          // No keyboard on touch: tapping an allocated one opens a small menu.
+          const cam = cameraRef.current;
+          setChooser({ key: node.key, x: cam.worldToScreenX(node.x), y: cam.worldToScreenY(node.y) });
+          return;
+        }
       }
       dispatch({ type: "clickNode", node, tree: t });
     },
@@ -320,7 +354,32 @@ export default function App() {
 
   // hover routes straight to HoverLayer — no App re-render per mousemove
   const onHover = useCallback((node: TreeNode | null, x: number, y: number, cost: CostInfo | null) => {
+    hoveredRef.current = node;
     hoverRef.current?.setHover(node, x, y, cost);
+  }, []);
+
+  // PoB-style picks: hold 1/2/3 while clicking a "+5 to any Attribute"
+  // passive to give it Str/Dex/Int. A plain click allocates it unpicked.
+  const heldAttr = useRef<AttrPick | null>(null);
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
+      const a = ["1", "2", "3"].indexOf(e.key);
+      if (a >= 0) heldAttr.current = a as AttrPick;
+    };
+    const up = (e: KeyboardEvent) => {
+      if (["1", "2", "3"].indexOf(e.key) === heldAttr.current) heldAttr.current = null;
+    };
+    const blur = () => (heldAttr.current = null);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+    };
   }, []);
 
   useEffect(() => {
@@ -340,16 +399,23 @@ export default function App() {
     dispatch({ type: "load", selectedClass: null, selectedAsc: null, alloc: new Map(), ascAlloc: new Set() });
     setDoc(emptyDoc());
     setStatSettings(defaultStatSettings());
+    setAttrPicks(new Map());
     setTab("class");
     resetView();
   }, [resetView]);
 
   const triggerImport = useCallback(() => setPobModalOpen(true), []);
+  const closeChooser = useCallback(() => setChooser(null), []);
 
   // Moving to the passives step brings the class start into view.
   const goToStep = useCallback(
     (s: StepId) => {
       setTab(s);
+      // Steps without the tree cover it: drop any tree tooltip left behind.
+      if (s !== "passives" && s !== "class") {
+        hoveredRef.current = null;
+        hoverRef.current?.setHover(null, 0, 0, null);
+      }
       if (s === "passives") {
         const t = trees.current?.[version];
         const start = selectedClass != null && t ? t.classStart.get(selectedClass) : null;
@@ -385,6 +451,7 @@ export default function App() {
         ascAlloc: parsed.ascAlloc,
       });
       setDoc(parsed.doc);
+      setAttrPicks(new Map());
       setTab(parsed.selectedClass != null ? "passives" : "class");
       const start = parsed.selectedClass != null ? t.classStart.get(parsed.selectedClass) : null;
       if (start) goTo(start.x, start.y, 0.3);
@@ -690,6 +757,7 @@ export default function App() {
         weaponTag={weaponTag}
         ascOffset={ascOffset}
         notedKeys={notedKeys}
+        attrPicks={attrPicks}
         planKeys={route?.keys ?? EMPTY_SET}
         planEdges={route?.edges ?? EMPTY_SET}
         planTargets={route?.targets ?? EMPTY_SET}
@@ -799,6 +867,8 @@ export default function App() {
           overrides={activeOverrides}
           alloc={alloc}
           ascAlloc={ascAlloc}
+          attrPicks={attrPicks}
+          setAttrPicks={setAttrPicks}
           inventory={doc.inventory}
           skills={doc.skills}
           pointsSpent={alloc.size}
@@ -835,7 +905,31 @@ export default function App() {
         overrides={activeOverrides}
         className={className}
         notes={doc.notes}
+        attrPicks={attrPicks}
+        isAttrNode={isAnyAttrNode}
       />
+      {chooser && step === "passives" && (
+        <AttrChooser
+          x={chooser.x}
+          y={chooser.y}
+          pick={attrPicks.get(chooser.key) ?? null}
+          onPick={(a) => {
+            setAttrPicks((m) => {
+              const n = new Map(m);
+              if (a == null) n.delete(chooser.key);
+              else n.set(chooser.key, a);
+              return n;
+            });
+            setChooser(null);
+          }}
+          onUnallocate={() => {
+            const n = tree.nodes.get(chooser.key);
+            if (n) dispatch({ type: "clickNode", node: n, tree });
+            setChooser(null);
+          }}
+          onClose={closeChooser}
+        />
+      )}
     </div>
   );
 }
