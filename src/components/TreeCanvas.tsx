@@ -2,9 +2,9 @@ import { memo, useEffect, useRef } from "react";
 import type { Camera } from "../lib/camera";
 import type { AtlasSet } from "../lib/atlas";
 import type { ParsedTree, TreeNode, VersionDiff, NodeOverride } from "../types";
-import { renderTree, renderOverlay, pickNode, type RenderOpts } from "../render/draw";
+import { renderTree, renderOverlay, pickNode, type RenderOpts, type PreviewTag } from "../render/draw";
 import { TileCache } from "../render/tileCache";
-import { previewAllocation, type Tag } from "../lib/buildState";
+import type { CostInfo, HoverInfo } from "../lib/pathCost";
 
 const EMPTY_KEYS: Set<string> = new Set();
 
@@ -30,13 +30,17 @@ interface Props {
   allocated: Set<string>;
   weaponTag: Map<string, 1 | 2>;
   ascOffset: { dx: number; dy: number } | null;
-  alloc: Map<string, Tag>;
-  ascAlloc: Set<string>;
-  mode: Tag;
   notedKeys: Set<string>;
+  planKeys: Set<string>;
+  planEdges: Set<string>;
+  planTargets: Set<string>;
   focusTarget: FocusTarget | null;
-  onHover: (node: TreeNode | null, clientX: number, clientY: number) => void;
+  /** Path to highlight + point cost for a hovered node (changes with the build). */
+  describeHover: (node: TreeNode) => HoverInfo | null;
+  onHover: (node: TreeNode | null, clientX: number, clientY: number, cost: CostInfo | null) => void;
   onPick: (node: TreeNode | null) => void;
+  /** Right-click: add/remove the node as a route-planner target. */
+  onPlanToggle: (node: TreeNode) => void;
 }
 
 function TreeCanvas(props: Props) {
@@ -153,6 +157,15 @@ function TreeCanvas(props: Props) {
         tileProps = p;
         tiles.invalidate();
         cam.dirty = true;
+        // The build changed under a still pointer (e.g. right after a click):
+        // refresh the hovered node's path preview and cost.
+        const hk = hoverKey.current;
+        const hn = hk ? p.tree.nodes.get(hk) : undefined;
+        if (hn) {
+          const info = p.describeHover(hn);
+          previewRef.current = info && info.keys.length ? { keys: new Set(info.keys), tag: info.tag } : null;
+          p.onHover(hn, lastPos.current.x, lastPos.current.y, info?.cost ?? null);
+        }
       }
       // Render only when something changed — idle frames cost nothing.
       if (cam.dirty || tilesPending) {
@@ -176,6 +189,9 @@ function TreeCanvas(props: Props) {
           previewKeys: EMPTY_KEYS,
           previewTag: 0,
           notedKeys: p.notedKeys,
+          planKeys: p.planKeys,
+          planEdges: p.planEdges,
+          planTargets: p.planTargets,
           time: t,
         };
         if (preview && preview.keys.size) {
@@ -219,7 +235,8 @@ function TreeCanvas(props: Props) {
   }, []);
 
   const hoverKey = useRef<string | null>(null);
-  const previewRef = useRef<{ keys: Set<string>; tag: Tag } | null>(null);
+  const previewRef = useRef<{ keys: Set<string>; tag: PreviewTag } | null>(null);
+  const lastPos = useRef({ x: 0, y: 0 });
   const tapSel = useRef<string | null>(null); // touch: node tapped once (tap again to allocate)
   const downPos = useRef<{ x: number; y: number } | null>(null);
 
@@ -227,20 +244,17 @@ function TreeCanvas(props: Props) {
   const inspect = (hit: ReturnType<typeof pickNode>, clientX: number, clientY: number) => {
     const p = optsRef.current;
     hoverKey.current = hit ? hit.key : null;
-    const pv =
-      hit &&
-      previewAllocation(
-        p.tree,
-        { selectedClass: p.selectedClass, selectedAsc: p.selectedAsc, mode: p.mode, alloc: p.alloc, ascAlloc: p.ascAlloc },
-        hit
-      );
-    previewRef.current = pv ? { keys: new Set(pv.keys), tag: pv.tag } : null;
-    p.onHover(hit, clientX, clientY);
+    lastPos.current = { x: clientX, y: clientY };
+    const info = hit ? p.describeHover(hit) : null;
+    previewRef.current = info && info.keys.length ? { keys: new Set(info.keys), tag: info.tag } : null;
+    p.onHover(hit, clientX, clientY, info?.cost ?? null);
     p.camera.dirty = true;
   };
 
   // ---- input ----
   const onPointerDown = (e: React.PointerEvent) => {
+    // Right/middle mouse buttons never pan or allocate (right-click plans).
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     try {
       (e.target as Element).setPointerCapture(e.pointerId);
     } catch {
@@ -289,7 +303,7 @@ function TreeCanvas(props: Props) {
         previewRef.current = null;
         hoverKey.current = null;
         tapSel.current = null;
-        optsRef.current.onHover(null, 0, 0);
+        optsRef.current.onHover(null, 0, 0, null);
       }
       return;
     }
@@ -300,20 +314,11 @@ function TreeCanvas(props: Props) {
     const p = optsRef.current;
     const hit = pickNode(p.tree, wx, wy, p.selectedAsc, p.ascOffset);
     const newKey = hit ? hit.key : null;
+    lastPos.current = { x: e.clientX, y: e.clientY };
     if (newKey !== hoverKey.current) {
-      hoverKey.current = newKey;
-      // preview the path this node would allocate
-      const pv = hit
-        ? previewAllocation(
-            p.tree,
-            { selectedClass: p.selectedClass, selectedAsc: p.selectedAsc, mode: p.mode, alloc: p.alloc, ascAlloc: p.ascAlloc },
-            hit
-          )
-        : null;
-      previewRef.current = pv ? { keys: new Set(pv.keys), tag: pv.tag } : null;
-      cam.dirty = true;
+      // preview the path this node would allocate (or free) and its cost
+      inspect(hit, e.clientX, e.clientY);
     }
-    p.onHover(hit, e.clientX, e.clientY);
   };
 
   const endPointer = (e: React.PointerEvent) => {
@@ -349,6 +354,14 @@ function TreeCanvas(props: Props) {
     }
   };
 
+  const onContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const p = optsRef.current;
+    const cam = p.camera;
+    const hit = pickNode(p.tree, cam.screenToWorldX(e.clientX), cam.screenToWorldY(e.clientY), p.selectedAsc, p.ascOffset);
+    if (hit) p.onPlanToggle(hit);
+  };
+
   return (
     <canvas
       ref={canvasRef}
@@ -357,6 +370,7 @@ function TreeCanvas(props: Props) {
       onPointerMove={onPointerMove}
       onPointerUp={endPointer}
       onPointerCancel={endPointer}
+      onContextMenu={onContextMenu}
     />
   );
 }

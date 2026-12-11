@@ -3,7 +3,19 @@ import { Camera } from "./lib/camera";
 import { loadAtlases, type AtlasSet } from "./lib/atlas";
 import { loadTree } from "./lib/treeData";
 import { computeDiff } from "./lib/diff";
-import { buildReducer, initialBuild, ASC_BUDGET, SWAP_MAX, type Tag } from "./lib/buildState";
+import {
+  buildReducer,
+  initialBuild,
+  ASC_BUDGET,
+  SWAP_MAX,
+  mainTreeRules,
+  previewAllocation,
+  previewRemoval,
+  type Tag,
+} from "./lib/buildState";
+import { planRoute, sequentialCost, edgeId } from "./lib/routePlan";
+import type { CostInfo, HoverInfo } from "./lib/pathCost";
+import RoutePlanner, { type RouteSummary } from "./components/RoutePlanner";
 import type { ParsedTree, TreeNode, VersionDiff } from "./types";
 import TreeCanvas, { type FocusTarget } from "./components/TreeCanvas";
 import SearchPanel from "./components/SearchPanel";
@@ -73,6 +85,15 @@ export default function App() {
   // all selection + build-planner state in one reducer
   const [build, dispatch] = useReducer(buildReducer, initialBuild);
   const { selectedClass, selectedAsc, mode, alloc, ascAlloc, baseBudget } = build;
+
+  // Route planner: target passives to reach as cheaply as possible (not saved
+  // in the build). While `planning`, clicks add/remove targets.
+  const [planning, setPlanning] = useState(false);
+  const [planTargets, setPlanTargets] = useState<string[]>([]);
+  useEffect(() => {
+    setPlanTargets([]);
+    setPlanning(false);
+  }, [selectedClass, version]);
 
   // ---- share link: keep #b=… in the address bar in sync with the build ----
   const currentShare = useCallback(
@@ -255,9 +276,36 @@ export default function App() {
         setFocusKey(node.key);
         return;
       }
+      if (planning && canPlan(t, node)) {
+        togglePlanTarget(node.key);
+        return;
+      }
       dispatch({ type: "clickNode", node, tree: t });
     },
-    [version, selectedClass, selectedAsc, selectAsc]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [version, selectedClass, selectedAsc, selectAsc, planning, alloc]
+  );
+
+  // A route target must be an unallocated main-tree passive (not a class start).
+  const canPlan = (t: ParsedTree, node: TreeNode) =>
+    selectedClass != null &&
+    !node.ascendancyId &&
+    node.kind !== "mastery" &&
+    !alloc.has(node.key) &&
+    t.classStart.get(selectedClass)?.key !== node.key &&
+    ![...t.classStart.values()].some((c) => c.key === node.key);
+
+  const togglePlanTarget = useCallback((key: string) => {
+    setPlanTargets((ts) => (ts.includes(key) ? ts.filter((k) => k !== key) : [...ts, key]));
+  }, []);
+
+  const onPlanToggle = useCallback(
+    (node: TreeNode) => {
+      const t = trees.current?.[version];
+      if (t && canPlan(t, node)) togglePlanTarget(node.key);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [version, selectedClass, alloc, togglePlanTarget]
   );
 
   const setMode = useCallback((m: Tag) => dispatch({ type: "setMode", mode: m }), []);
@@ -265,8 +313,8 @@ export default function App() {
   const clearBuild = useCallback(() => dispatch({ type: "clear" }), []);
 
   // hover routes straight to HoverLayer — no App re-render per mousemove
-  const onHover = useCallback((node: TreeNode | null, x: number, y: number) => {
-    hoverRef.current?.setHover(node, x, y);
+  const onHover = useCallback((node: TreeNode | null, x: number, y: number, cost: CostInfo | null) => {
+    hoverRef.current?.setHover(node, x, y, cost);
   }, []);
 
   useEffect(() => {
@@ -460,6 +508,107 @@ export default function App() {
     return s;
   }, [doc.notes]);
 
+  // ---- route planner ----
+  const route = useMemo(() => {
+    if (!tree) return null;
+    const rules = mainTreeRules(tree, { selectedClass, mode, alloc });
+    if (!rules) return null;
+    const live = planTargets.filter((k) => tree.nodes.has(k));
+    const plan = (ts: string[]) => planRoute(tree.adjacency, rules.sources, ts, rules.canTraverse);
+    const main = plan(live);
+    const edges = new Set<string>();
+    main.parent.forEach((p, k) => edges.add(edgeId(k, p)));
+    const unreachable = new Set(main.unreachable);
+    const pending = live.filter((k) => !alloc.has(k) && !unreachable.has(k));
+    // What each target adds: the route's cost with it minus without it.
+    const perTarget = new Map<string, number>();
+    if (pending.length > 1 && pending.length <= 30)
+      for (const k of pending) perTarget.set(k, main.cost - plan(live.filter((x) => x !== k)).cost);
+    else if (pending.length === 1) perTarget.set(pending[0], main.cost);
+    return {
+      rules,
+      plan,
+      main,
+      live,
+      keys: new Set(main.keys),
+      edges,
+      targets: new Set(pending),
+      unreachable,
+      perTarget,
+      sequential: sequentialCost(tree.adjacency, rules.sources, pending, rules.canTraverse),
+    };
+  }, [tree, selectedClass, mode, alloc, planTargets]);
+
+  const budgetLeft = baseBudget + bonus - alloc.size;
+
+  const routeSummary = useMemo((): RouteSummary | null => {
+    if (!route) return null;
+    const cost = route.main.cost;
+    let blockedBySet: string | null = null;
+    if (mode !== 0) {
+      const room = SWAP_MAX - setCounts[mode - 1];
+      if (cost > room)
+        blockedBySet = `Weapon set ${mode === 1 ? "I" : "II"} only has room for ${room} more passives (${SWAP_MAX} max).`;
+    }
+    return {
+      cost,
+      left: budgetLeft - cost,
+      sequential: route.sequential,
+      perTarget: route.perTarget,
+      unreachable: route.unreachable,
+      blockedBySet,
+    };
+  }, [route, budgetLeft, mode, setCounts]);
+
+  const allocateRoute = useCallback(() => {
+    if (!route || !route.main.keys.length) return;
+    dispatch({ type: "allocateKeys", keys: route.main.keys });
+    setPlanTargets([]);
+    setPlanning(false);
+  }, [route]);
+
+  // Path to preview and point cost for the hovered node.
+  const describeHover = useCallback(
+    (node: TreeNode): HoverInfo | null => {
+      if (!tree) return null;
+      const st = { selectedClass, selectedAsc, mode, alloc, ascAlloc };
+      if (planning && route && canPlan(tree, node)) {
+        if (planTargets.includes(node.key)) {
+          const without = route.plan(route.live.filter((k) => k !== node.key));
+          return {
+            keys: [],
+            tag: 0,
+            cost: { kind: "planRemove", points: route.main.cost - without.cost, total: without.cost },
+          };
+        }
+        const withIt = route.plan([...route.live, node.key]);
+        if (withIt.unreachable.includes(node.key)) return { keys: [], tag: 0, cost: { kind: "unreachable" } };
+        return {
+          keys: withIt.keys.filter((k) => !route.keys.has(k)),
+          tag: mode,
+          cost: { kind: "planAdd", points: withIt.cost - route.main.cost, total: withIt.cost },
+        };
+      }
+      const rm = previewRemoval(tree, st, node);
+      if (rm) return { keys: rm.keys, tag: 3, cost: { kind: "remove", points: rm.points, asc: !!node.ascendancyId } };
+      const add = previewAllocation(tree, st, node);
+      if (!add) return null;
+      if (node.ascendancyId) {
+        const points = add.keys.reduce((n, k) => n + (tree.nodes.get(k)?.mcOption ? 0 : 1), 0);
+        return { keys: add.keys, tag: add.tag, cost: { kind: "add", points, left: ASC_BUDGET - ascUsed - points, asc: true } };
+      }
+      const points = add.keys.length;
+      return { keys: add.keys, tag: add.tag, cost: { kind: "add", points, left: budgetLeft - points, asc: false } };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tree, selectedClass, selectedAsc, mode, alloc, ascAlloc, planning, planTargets, route, budgetLeft, ascUsed]
+  );
+
+  const planTargetNodes = useMemo(
+    () => (tree ? planTargets.map((k) => tree.nodes.get(k)).filter((n): n is TreeNode => !!n) : []),
+    [tree, planTargets]
+  );
+
   const ascPrefixForClass =
     selectedClass != null && tree ? tree.classes[selectedClass].name : null;
   const activeOverrides =
@@ -518,13 +667,15 @@ export default function App() {
         allocated={allocated}
         weaponTag={weaponTag}
         ascOffset={ascOffset}
-        alloc={alloc}
-        ascAlloc={ascAlloc}
-        mode={mode}
         notedKeys={notedKeys}
+        planKeys={route?.keys ?? EMPTY_SET}
+        planEdges={route?.edges ?? EMPTY_SET}
+        planTargets={route?.targets ?? EMPTY_SET}
         focusTarget={focusTarget}
+        describeHover={describeHover}
         onHover={onHover}
         onPick={handleNodeClick}
+        onPlanToggle={onPlanToggle}
       />
 
       <TopBar
@@ -587,6 +738,20 @@ export default function App() {
             onClearPassives={clearBuild}
             canClear={alloc.size > 0 || ascAlloc.size > 0}
             onChooseClass={() => goToStep("class")}
+            route={
+              <RoutePlanner
+                planning={planning}
+                setPlanning={setPlanning}
+                targets={planTargetNodes}
+                allocated={allocated}
+                summary={routeSummary}
+                onRemove={togglePlanTarget}
+                onFocus={pickSearch}
+                onClear={() => setPlanTargets([])}
+                onAllocate={allocateRoute}
+                nameOf={(n) => activeOverrides?.get(n.key)?.name || n.name || "Unnamed"}
+              />
+            }
             search={
               <SearchPanel
                 query={query}
@@ -639,6 +804,7 @@ export default function App() {
   );
 }
 
+const EMPTY_SET: Set<string> = new Set();
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 function rank(kind: string): number {

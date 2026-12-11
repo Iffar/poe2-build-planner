@@ -12,6 +12,7 @@ interface Props {
   canClear: boolean;
   onChooseClass: () => void;
   search: ReactNode;
+  route: ReactNode;
 }
 
 const MODES: { m: Tag; label: string; hint: string }[] = [
@@ -65,6 +66,9 @@ function PassivesPane(p: Props) {
           <button className="btn btn--quiet btn--small" onClick={p.onClearPassives} disabled={!p.canClear}>
             Unallocate all passives
           </button>
+
+          <h3 className="pane__heading">Plan a route</h3>
+          {p.route}
         </>
       )}
 
