@@ -5,6 +5,7 @@ import type { ParsedBuild } from "./buildFile";
 import type { PlannerDoc, BuildSkill, BuildInventorySlot } from "./buildFile";
 import type { Tag } from "./buildState";
 import { decodePob, extractPobData } from "./pobDecode";
+import { sanitizeSelection } from "./sanitize";
 import type { PobSkillGroup, PobGem, PobItem } from "./pobDecode";
 
 // ---------------------------------------------------------------------------
@@ -381,5 +382,5 @@ export async function importPobString(pobString: string, tree: ParsedTree): Prom
     notes: {},
   };
 
-  return { selectedClass, selectedAsc, alloc, ascAlloc, doc, warnings };
+  return sanitizeSelection(tree, { selectedClass, selectedAsc, alloc, ascAlloc, doc, warnings });
 }
