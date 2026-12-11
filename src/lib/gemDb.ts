@@ -18,6 +18,8 @@ export interface ActiveGem {
   tables: string[]; // gem cutting tables it is cut at (Bow, Mace, Elemental…); [] = not cut
   types: string[]; // PoB skill types, for support compatibility
   icon: number; // index into gem-icons.png, -1 = none
+  reqW?: [number, number, number]; // str/dex/int requirement weights, 0-100
+  levelReq?: number[]; // character level needed per gem level (index 0 = level 1)
 }
 
 export interface SupportGem {
@@ -38,6 +40,9 @@ export interface UniqueItem {
   kind: string; // finer family: sword, bow, shield, focus…
   mods: string[];
   req: string;
+  // From the item's base type: defences before local mods, block, spirit,
+  // and [level, str, dex, int] requirements.
+  stats?: { ar?: number; ev?: number; es?: number; block?: number; spirit?: number; req?: [number, number, number, number] };
 }
 
 export interface GemDb {

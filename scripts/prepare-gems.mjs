@@ -24,7 +24,7 @@ const REPO = process.env.POB_REPO || "https://github.com/PathOfBuildingCommunity
 // 1.0 data). Bump to pick up new gems/uniques.
 const REF = process.env.POB_REF || "9a094f80853e72e5ca4a71530363dd5ea478dcb0";
 const CACHE = join(APP, ".cache", "pob-poe2");
-const SPARSE = ["/src/Data/Gems.lua", "/src/Data/Skills/", "/src/Data/Uniques/"];
+const SPARSE = ["/src/Data/Gems.lua", "/src/Data/Skills/", "/src/Data/Uniques/", "/src/Data/Bases/"];
 
 function git(...args) {
   return execFileSync("git", args, { stdio: ["ignore", "pipe", "inherit"] }).toString();
@@ -39,6 +39,8 @@ if (!existsSync(join(CACHE, ".git"))) {
   git("-C", CACHE, "config", "remote.origin.partialclonefilter", "blob:none");
   git("-C", CACHE, "sparse-checkout", "set", "--no-cone", ...SPARSE);
 }
+// Older caches were set up before Bases/ was needed: widen the checkout.
+git("-C", CACHE, "sparse-checkout", "set", "--no-cone", ...SPARSE);
 let have = "";
 try {
   have = execFileSync("git", ["-C", CACHE, "rev-parse", "HEAD"], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
@@ -206,6 +208,8 @@ function readSkills(file) {
       exclude: types("excludeSkillTypes"),
       // Spirit reserved at gem level 1 (persistent skills only).
       spirit: Number((/spiritReservationFlat = (\d+)/.exec(body) || [])[1] ?? 0),
+      // Character level each gem level needs (index 0 = gem level 1).
+      levelReq: [...body.matchAll(/levelRequirement = (\d+)/g)].map((x) => Number(x[1])),
       family: (/^\tgemFamily = \{\s*"([^"]+)"/m.exec(body) || [])[1] ?? null,
     };
   }
@@ -258,6 +262,10 @@ for (const g of Object.values(gemsLua)) {
       weapon: g.weaponRequirements ?? "",
       types: sk.skillTypes,
       icon,
+      // Attribute requirement weights (0-100) and the character level each gem
+      // level needs, for PoB's requirement formula (src/lib/stats.ts).
+      reqW: [g.reqStr || 0, g.reqDex || 0, g.reqInt || 0],
+      levelReq: sk.levelReq.slice(0, 40),
     });
   } else continue;
   seen.add(name);
@@ -356,6 +364,28 @@ for (const [layer, idx] of usedLayers) {
   for (let y = 0; y < S; y++) sheet.set(px.subarray(y * S * 4, (y + 1) * S * 4), ((oy + y) * COLS * S + ox) * 4);
 }
 
+// ---- item bases: defences, spirit, block and requirements -----------------
+const bases = new Map();
+for (const f of readdirSync(join(DATA, "Bases"))) {
+  if (!f.endsWith(".lua")) continue;
+  const src = readFileSync(join(DATA, "Bases", f), "utf8");
+  for (const m of src.matchAll(/^itemBases\["[^"]+"\] = \{\n([\s\S]*?)\n\}/gm)) {
+    const b = m[1];
+    const name = (/^\tname = "([^"]+)"/m.exec(b) || [])[1];
+    if (!name || bases.has(name)) continue;
+    const num = (re) => Number((re.exec(b) || [])[1] ?? 0);
+    const arm = (/^\tarmour = \{([^}]*)\}/m.exec(b) || [])[1] ?? "";
+    const a = (k) => Number((new RegExp(`\\b${k} = ([\\d.]+)`).exec(arm) || [])[1] ?? 0);
+    const req = (/^\treq = \{([^}]*)\}/m.exec(b) || [])[1] ?? "";
+    const r = (k) => Number((new RegExp(`\\b${k} = (\\d+)`).exec(req) || [])[1] ?? 0);
+    const base = { ar: a("Armour"), ev: a("Evasion"), es: a("EnergyShield"), block: a("BlockChance"), spirit: num(/^\tspirit = (\d+)/m), req: [r("level"), r("str"), r("dex"), r("int")] };
+    // Drop all-zero fields to keep the JSON small.
+    for (const k of Object.keys(base)) if (base[k] === 0) delete base[k];
+    if (base.req && base.req.every((x) => x === 0)) delete base.req;
+    bases.set(name, base);
+  }
+}
+
 // ---- uniques ---------------------------------------------------------------
 // Slot families match the planner's inventory slots.
 const SLOT_OF = {
@@ -389,7 +419,7 @@ for (const f of readdirSync(join(DATA, "Uniques"))) {
       const text = l.replace(/\{[^}]*\}/g, "").trim();
       if (text) mods.push(text);
     }
-    if (name && base) uniques.push({ name, base, slot, kind, mods, req });
+    if (name && base) uniques.push({ name, base, slot, kind, mods, req, ...(bases.has(base) ? { stats: bases.get(base) } : {}) });
   }
 }
 uniques.sort((a, b) => a.name.localeCompare(b.name));
