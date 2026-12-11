@@ -30,9 +30,13 @@ It needs Node 22.15 or newer (for zstd).
 
 New patches are picked up automatically: `.github/workflows/upstream-data.yml`
 runs `scripts/check-upstream.mjs` every 15 minutes. When GGG tags a new export,
-or PoB's gem/unique files change, it builds the site with the new data and
-opens (or refreshes) a pull request from `auto/upstream-data` that bumps
-`CUR_TAG` / `POB_REF`. Run `node scripts/check-upstream.mjs` to check by hand.
+or PoB's gem/unique files change, it builds the site with the new data, runs
+`scripts/validate-data.mjs`, and opens a pull request from `auto/upstream-data`
+that bumps `CUR_TAG` / `POB_REF`. If the build and the data check pass, the PR is
+merged and deployed straight away. If not, it stays open with a comment that
+lists what failed and where in the code to look. Run
+`node scripts/check-upstream.mjs` to check upstream by hand, and
+`node scripts/validate-data.mjs` to check the data in `public/`.
 
 ## Share links
 

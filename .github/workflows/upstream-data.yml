@@ -2,8 +2,10 @@ name: Check for new patch data
 
 # Every 15 minutes, look for a new passive-tree export from GGG or new
 # gem/unique data in Path of Building. When either changed, build the site
-# with the new data and, if that passes, open (or refresh) a pull request
-# that bumps the pins. Merging it deploys as usual.
+# with the new data, check the data (scripts/validate-data.mjs) and open a
+# pull request that bumps the pins. If everything passed, the PR is merged
+# and deployed right away; if not, it stays open with a comment saying what
+# failed and where to look.
 #
 # GitHub can start scheduled runs a few minutes late when it is busy.
 on:
@@ -42,17 +44,25 @@ jobs:
       - name: Compare upstream with our pins
         id: check
         run: |
-          git fetch --quiet --depth 1 origin "$BRANCH" 2>/dev/null && ref=FETCH_HEAD || ref=""
+          # Skip candidates the open update PR already has, unless run by hand.
+          ref=""
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            git fetch --quiet --depth 1 origin "$BRANCH" 2>/dev/null && ref=FETCH_HEAD || true
+          fi
           node scripts/check-upstream.mjs ${ref:+--compare-ref "$ref"}
 
   # Runs third-party code (npm install scripts, upstream data), so it only gets
-  # a read-only token. Proves the new data builds before anything is proposed.
+  # a read-only token. Builds the site with the new data, then checks the data
+  # against what the planner expects and against the live site.
   build:
     needs: check
     if: needs.check.outputs.changed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      valid: ${{ steps.validate.outputs.valid }}
+      report: ${{ steps.validate.outputs.report }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -71,13 +81,40 @@ jobs:
           POB_REF: ${{ needs.check.outputs.pob_ref }}
         run: npm run build
 
-  # Only this job can write, and it runs nothing but our own script and git.
+      - name: Download the live site's data to compare against
+        env:
+          OWNER: ${{ github.repository_owner }}
+          NAME: ${{ github.event.repository.name }}
+        run: |
+          site="https://${OWNER,,}.github.io/$NAME"
+          mkdir -p baseline/data
+          for f in data-1.0.json gems.json uniques.json; do
+            curl -fsSL --retry 2 -o "baseline/data/$f" "$site/data/$f" || rm -f "baseline/data/$f"
+          done
+
+      - name: Check the new data
+        id: validate
+        run: |
+          if node scripts/validate-data.mjs --baseline baseline --report report.md; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
+          { echo "report<<REPORT_EOF"; cat report.md; echo "REPORT_EOF"; } >> "$GITHUB_OUTPUT"
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+  # Only this job can write, and it runs nothing but our own script, git and
+  # the GitHub API. It always opens (or refreshes) the PR; it merges and
+  # deploys only when the build and the data check both passed. Otherwise it
+  # leaves the PR open with a comment saying what failed.
   propose:
     needs: [check, build]
+    if: always() && needs.check.outputs.changed == 'true' && needs.build.result != 'cancelled'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
+      actions: write # to start the deploy after merging
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -93,28 +130,57 @@ jobs:
           git commit -am "Update game data: tree $CUR_TAG, PoB ${POB_REF:0:10}"
           git push --force origin "$BRANCH"
 
-      - name: Open or refresh the pull request
+      - name: Open or refresh the pull request, then merge or explain
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BASE: ${{ github.event.repository.default_branch }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           CUR_TAG: ${{ needs.check.outputs.cur_tag }}
           POB_REF: ${{ needs.check.outputs.pob_ref }}
           NOTES: ${{ needs.check.outputs.notes }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          VALID: ${{ needs.build.outputs.valid }}
+          REPORT: ${{ needs.build.outputs.report }}
         run: |
+          if [ "$BUILD_RESULT" != "success" ]; then
+            verdict="### ❌ The site did not build with this data
+
+          This update was **not** merged. The error is in the **Build with the new data** step of [this run]($RUN_URL). It usually means the upstream format changed in a way \`scripts/prepare-data.sh\` or \`scripts/prepare-gems.mjs\` can't read."
+            ok=false
+          else
+            verdict="$REPORT"
+            [ "$VALID" = "true" ] && ok=true || ok=false
+          fi
+
           title="Update game data (tree $CUR_TAG, PoB ${POB_REF:0:10})"
-          body="$(printf '%s\n\n%s\n\n%s\n' \
-            "New upstream data was found and the site builds with it. Merging deploys it." \
-            "$NOTES" \
-            "_Opened automatically by the \"Check for new patch data\" workflow._")"
+          [ "$ok" = true ] || title="⚠️ $title: needs work"
+          body="$(printf '%s\n\n%s\n\n%s\n\n%s\n' \
+            "New upstream data was found. When it builds and passes the data check, this PR merges and deploys by itself." \
+            "$NOTES" "$verdict" \
+            "_Opened by the \"Check for new patch data\" workflow ([run]($RUN_URL)). After fixing a problem on main, merge this PR, or run the workflow by hand to re-check it._")"
+
           owner="${REPO%%/*}"
           num="$(gh api "repos/$REPO/pulls?state=open&head=$owner:$BRANCH" --jq '.[0].number // empty')"
           if [ -n "$num" ]; then
             gh api -X PATCH "repos/$REPO/pulls/$num" -f title="$title" -f body="$body" >/dev/null
-            echo "Refreshed PR #$num"
           else
-            gh api "repos/$REPO/pulls" -f title="$title" -f body="$body" \
-              -f head="$BRANCH" -f base="$BASE" --jq '"Opened PR #\(.number)"'
+            num="$(gh api "repos/$REPO/pulls" -f title="$title" -f body="$body" -f head="$BRANCH" -f base="$BASE" --jq .number)"
+          fi
+          echo "PR #$num"
+
+          if [ "$ok" = true ]; then
+            gh api -X PUT "repos/$REPO/pulls/$num/merge" -f merge_method=squash >/dev/null
+            gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" || true
+            # A merge made with this token doesn't fire the push trigger, so
+            # start the deploy explicitly.
+            gh api -X POST "repos/$REPO/actions/workflows/deploy.yml/dispatches" -f ref="$BASE"
+            echo "Merged PR #$num and started the deploy."
+          else
+            gh api "repos/$REPO/issues/$num/comments" -f body="$verdict
+
+          [Workflow run]($RUN_URL)" >/dev/null
+            echo "::warning::Update not merged; see PR #$num"
           fi
 
   # GitHub disables scheduled workflows after 60 days without repository
