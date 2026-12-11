@@ -1,0 +1,140 @@
+// Skill gems, supports and uniques for the Skills and Gear workshops.
+// Built at dev/build time by scripts/prepare-gems.mjs from Path of Building
+// (PoE2)'s data, served same-origin, and fetched once on first use.
+import { useEffect, useState } from "react";
+
+export type Attr = "str" | "dex" | "int" | "none";
+
+export interface ActiveGem {
+  name: string;
+  attr: Attr;
+  type: string; // Attack, Spell, Minion, Buff, Warcry…
+  tags: string[];
+  desc: string;
+  tier: number; // 0 = not listed
+  weapon: string;
+  types: string[]; // PoB skill types, for support compatibility
+  icon: number; // index into gem-icons.png, -1 = none
+}
+
+export interface SupportGem {
+  name: string;
+  attr: Attr;
+  tags: string[];
+  desc: string;
+  family: string; // one support per family per skill (e.g. "Ambrosia", "Ambrosia II")
+  require: string[]; // RPN type expression (SkillType.AND/OR/NOT tokens)
+  exclude: string[];
+}
+
+export interface UniqueItem {
+  name: string;
+  base: string;
+  slot: string; // weapon, offhand, helmet, body, gloves, boots, belt, amulet, ring, flask, jewel
+  kind: string; // finer family: sword, bow, shield, focus…
+  mods: string[];
+  req: string;
+}
+
+export interface GemDb {
+  iconSize: number;
+  iconCols: number;
+  actives: ActiveGem[];
+  supports: SupportGem[];
+  activeByName: Map<string, ActiveGem>;
+  supportByName: Map<string, SupportGem>;
+}
+
+export interface ItemDb {
+  uniques: UniqueItem[];
+  byName: Map<string, UniqueItem>;
+}
+
+const base = () => import.meta.env.BASE_URL;
+export const gemIconUrl = () => `${base()}assets/gem-icons.png`;
+
+let gemP: Promise<GemDb | null> | null = null;
+let itemP: Promise<ItemDb | null> | null = null;
+
+function loadGems(): Promise<GemDb | null> {
+  gemP ??= fetch(`${base()}data/gems.json`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j): GemDb | null =>
+      j
+        ? {
+            iconSize: j.iconSize,
+            iconCols: j.iconCols,
+            actives: j.actives,
+            supports: j.supports,
+            activeByName: new Map<string, ActiveGem>(j.actives.map((g: ActiveGem) => [g.name.toLowerCase(), g])),
+            supportByName: new Map<string, SupportGem>(j.supports.map((g: SupportGem) => [g.name.toLowerCase(), g])),
+          }
+        : null
+    )
+    .catch(() => null);
+  return gemP!;
+}
+
+function loadItems(): Promise<ItemDb | null> {
+  itemP ??= fetch(`${base()}data/uniques.json`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j): ItemDb | null =>
+      j ? { uniques: j.uniques, byName: new Map<string, UniqueItem>(j.uniques.map((u: UniqueItem) => [u.name.toLowerCase(), u])) } : null
+    )
+    .catch(() => null);
+  return itemP!;
+}
+
+/** undefined while loading, null if the data couldn't be loaded. */
+export function useGemDb(): GemDb | null | undefined {
+  const [db, setDb] = useState<GemDb | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    loadGems().then((d) => live && setDb(d));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return db;
+}
+
+export function useItemDb(): ItemDb | null | undefined {
+  const [db, setDb] = useState<ItemDb | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    loadItems().then((d) => live && setDb(d));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return db;
+}
+
+// PoB's type expressions are RPN: types push "skill has it", AND/OR/NOT combine.
+function typeExprMatches(expr: string[], types: Set<string>): boolean {
+  const stack: boolean[] = [];
+  for (const t of expr) {
+    if (t === "OR" || t === "AND") {
+      const b = stack.pop() ?? false;
+      const a = stack.pop() ?? false;
+      stack.push(t === "OR" ? a || b : a && b);
+    } else if (t === "NOT") {
+      stack.push(!(stack.pop() ?? false));
+    } else stack.push(types.has(t));
+  }
+  return stack.some(Boolean);
+}
+
+/** Whether a support can go in a skill's sockets, by PoB's rules. */
+export function canSupport(sup: SupportGem, skill: ActiveGem): boolean {
+  const types = new Set(skill.types);
+  if (sup.exclude.length && typeExprMatches(sup.exclude, types)) return false;
+  return sup.require.length === 0 || typeExprMatches(sup.require, types);
+}
+
+export const ATTR_LABEL: Record<Attr, string> = {
+  str: "Strength",
+  dex: "Dexterity",
+  int: "Intelligence",
+  none: "No attribute",
+};

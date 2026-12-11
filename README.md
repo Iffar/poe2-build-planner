@@ -9,6 +9,9 @@ export.
 Based on [natwarth/poe2-skilltree](https://github.com/natwarth/poe2-skilltree)
 (MIT, see `LICENSE`). Tree data and art come from GGG's official
 [poe2-skilltree-export](https://github.com/grindinggear/poe2-skilltree-export).
+Skill gems, gem icons, supports and uniques come from
+[Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)'s
+generated data (MIT code; game data and art (c) Grinding Gear Games).
 
 ## Develop
 
@@ -21,6 +24,9 @@ npm run build    # production build into dist/
 `scripts/prepare-data.sh` pulls the tree export at `CUR_TAG` (default `1.0.0`)
 and `PREV_TAG` (default `0.5.5`, used for the "what changed" overlay) into
 `public/`. Bump the tags when GGG publishes a new export.
+It then runs `scripts/prepare-gems.mjs`, which reads PoB's data at the pinned
+commit `POB_REF` and writes `gems.json`, `uniques.json` and a gem icon sheet.
+It needs Node 22.15 or newer (for zstd).
 
 ## Share links
 
