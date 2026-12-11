@@ -22,7 +22,7 @@ const PUB = join(APP, "public");
 const REPO = process.env.POB_REPO || "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2.git";
 // Pinned commit on PoB-PoE2's default branch (their release tags lag the
 // 1.0 data). Bump to pick up new gems/uniques.
-const REF = process.env.POB_REF || "9a094f80853e72e5ca4a71530363dd5ea478dcb0";
+const REF = process.env.POB_REF || "dcfa74d121b8c4763270b2524bf000428176a774";
 const CACHE = join(APP, ".cache", "pob-poe2");
 const SPARSE = ["/src/Data/Gems.lua", "/src/Data/Skills/", "/src/Data/Uniques/", "/src/Data/Bases/"];
 
@@ -78,7 +78,15 @@ for (const [id, g] of Object.entries(JSON.parse(repoeJson.toString()))) {
   tablesById.set(id.replace("/Gems/", "/Gem/"), g.crafting_types);
   if (!tablesByName.has(g.base_item.display_name)) tablesByName.set(g.base_item.display_name, g.crafting_types);
 }
-const tablesOf = (g) => tablesById.get(String(g.gameId).replace("/Gems/", "/Gem/")) ?? tablesByName.get(g.name) ?? [];
+// Gems newer than RePoE's export (e.g. 1.0's Sword and Dagger skills) fall back
+// to the weapon they need: a weapon's skills are cut at that weapon's table.
+const WEAPON_TABLES = ["Sword", "Dagger", "Bow", "Crossbow", "Spear", "Quarterstaff", "Mace", "Axe", "Flail"];
+const tablesOf = (g) => {
+  const t = tablesById.get(String(g.gameId).replace("/Gems/", "/Gem/")) ?? tablesByName.get(g.name);
+  if (t) return t;
+  if (!g.Tier || !g.weaponRequirements) return [];
+  return WEAPON_TABLES.filter((x) => new RegExp(`\\b${x}`).test(g.weaponRequirements));
+};
 
 // ---- a small Lua table reader (enough for PoB's generated data) -------------
 function parseLua(src, start = 0) {

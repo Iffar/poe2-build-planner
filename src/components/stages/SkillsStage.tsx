@@ -18,6 +18,8 @@ const ATTR_SHORT: Record<string, string> = { all: "All", str: "Strength", dex: "
 // later goes after them. A gem can sit at more than one table.
 const TABLE_ORDER = ["Bow", "Crossbow", "Spear", "Quarterstaff", "Mace", "Sword", "Axe", "Flail", "Dagger", "Primal", "Elemental", "Occult"];
 const NOT_CUT = "none";
+const UNKNOWN = "unknown"; // cut from uncut gems, but no data on which table yet
+const tableKeys = (g: ActiveGem) => (g.tables.length ? g.tables : [g.tier > 0 ? UNKNOWN : NOT_CUT]);
 const listAnd = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 const unknownActive = (name: string): ActiveGem => ({
@@ -63,8 +65,8 @@ function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => vo
   }, [db, kind]);
   const tables = useMemo(() => {
     const c = new Map<string, number>();
-    for (const g of db.actives) if (g.kind === kind) for (const t of g.tables.length ? g.tables : [NOT_CUT]) c.set(t, (c.get(t) ?? 0) + 1);
-    const rank = (t: string) => (t === NOT_CUT ? 999 : TABLE_ORDER.indexOf(t) + 1 || 500);
+    for (const g of db.actives) if (g.kind === kind) for (const t of tableKeys(g)) c.set(t, (c.get(t) ?? 0) + 1);
+    const rank = (t: string) => (t === NOT_CUT ? 999 : t === UNKNOWN ? 998 : TABLE_ORDER.indexOf(t) + 1 || 500);
     return [...c.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
   }, [db, kind]);
   const kindCount = useMemo(() => {
@@ -79,7 +81,7 @@ function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => vo
         g.kind === kind &&
         (attr === "all" || g.attr === attr) &&
         (type === "all" || g.type === type) &&
-        (table === "all" || (table === NOT_CUT ? g.tables.length === 0 : g.tables.includes(table))) &&
+        (table === "all" || tableKeys(g).includes(table)) &&
         matchQuery(query, `${g.name} ${g.type} ${g.tags.join(" ")} ${g.tables.join(" ")} ${g.weapon} ${g.desc}`.toLowerCase())
     );
   }, [db, kind, attr, type, table, query]);
@@ -152,9 +154,15 @@ function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => vo
               aria-checked={table === t}
               className={"chip" + (table === t ? " is-on" : "")}
               onClick={() => setTable(t)}
-              title={t === NOT_CUT ? "Skills granted by items or ascendancies, not cut from uncut gems" : undefined}
+              title={
+                t === NOT_CUT
+                  ? "Skills granted by items or ascendancies, not cut from uncut gems"
+                  : t === UNKNOWN
+                    ? "New gems whose cutting table isn't in the game data export yet"
+                    : undefined
+              }
             >
-              {t === "all" ? "Every table" : t === NOT_CUT ? "Not cut" : t}
+              {t === "all" ? "Every table" : t === NOT_CUT ? "Not cut" : t === UNKNOWN ? "Table not known yet" : t}
               {t !== "all" && <span className="chip__n">{n}</span>}
             </button>
           ))}
@@ -194,7 +202,11 @@ function GemBench({ db, onCut, owned }: { db: GemDb; onCut: (g: ActiveGem) => vo
             {shown.tags.length > 0 && <p className="gem-detail__tags">{shown.tags.join(", ")}</p>}
             <p className="gem-detail__desc">{shown.desc}</p>
             <p className="gem-detail__req">
-              {shown.tables.length ? `Cut at the ${listAnd(shown.tables)} table${shown.tables.length > 1 ? "s" : ""}` : "Not cut from uncut gems"}
+              {shown.tables.length
+                ? `Cut at the ${listAnd(shown.tables)} table${shown.tables.length > 1 ? "s" : ""}`
+                : shown.tier > 0
+                  ? "Cutting table not known yet"
+                  : "Not cut from uncut gems"}
               {shown.weapon && `. Needs ${shown.weapon.toLowerCase()}`}
             </p>
             {shown.spirit > 0 && <p className="gem-detail__req">Reserves {shown.spirit} spirit</p>}
