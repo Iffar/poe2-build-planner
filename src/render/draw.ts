@@ -99,6 +99,33 @@ export function nodeWorldRadius(n: TreeNode): number {
   return DOT[n.kind].r * 1.4;
 }
 
+// Per-edge world bounding boxes [minX, minY, maxX, maxY, ...], built once per tree.
+const edgeBoxCache = new WeakMap<ParsedTree, Float64Array>();
+function edgeBoxes(tree: ParsedTree): Float64Array {
+  let b = edgeBoxCache.get(tree);
+  if (b) return b;
+  b = new Float64Array(tree.edges.length * 4);
+  tree.edges.forEach((e, i) => {
+    let x0 = Math.min(e.fx, e.tx);
+    let y0 = Math.min(e.fy, e.ty);
+    let x1 = Math.max(e.fx, e.tx);
+    let y1 = Math.max(e.fy, e.ty);
+    if (e.arc) {
+      // Conservative: the arc lies within its circle's box.
+      x0 = Math.min(x0, e.arc.cx - e.arc.r);
+      y0 = Math.min(y0, e.arc.cy - e.arc.r);
+      x1 = Math.max(x1, e.arc.cx + e.arc.r);
+      y1 = Math.max(y1, e.arc.cy + e.arc.r);
+    }
+    b![i * 4] = x0;
+    b![i * 4 + 1] = y0;
+    b![i * 4 + 2] = x1;
+    b![i * 4 + 3] = y1;
+  });
+  edgeBoxCache.set(tree, b);
+  return b;
+}
+
 export function renderTree(
   ctx: CanvasRenderingContext2D,
   cam: Camera,
@@ -116,6 +143,7 @@ export function renderTree(
   ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * (W / 2 - cam.x * z), dpr * (H / 2 - cam.y * z));
 
   const cssPx = (px: number) => px / z;
+  const devScale = dpr * z; // device px per world unit
 
   // visible world rect (with margin) for culling
   const margin = 220 / z;
@@ -158,7 +186,7 @@ export function renderTree(
       const cx = off && bg.ascId === selAsc ? bg.cx + off.dx : bg.cx;
       const cy = off && bg.ascId === selAsc ? bg.cy + off.dy : bg.cy;
       if (cx < vx0 - bgHalf || cx > vx1 + bgHalf || cy < vy0 - bgHalf || cy > vy1 + bgHalf) continue;
-      set.backgrounds[bg.cls]?.drawCentered(ctx, bg.frame, cx, cy, undefined, a);
+      set.backgrounds[bg.cls]?.drawCentered(ctx, bg.frame, cx, cy, undefined, a, devScale);
     }
   }
 
@@ -189,16 +217,27 @@ export function renderTree(
       p.lineTo(tx, ty);
     }
   };
-  for (const e of tree.edges) {
+  const boxes = edgeBoxes(tree);
+  for (let i = 0; i < tree.edges.length; i++) {
+    const e = tree.edges[i];
     if (e.hidden) continue; // ascendancy-start spokes
     const offEdge = off && e.asc === selAsc;
     const odx = offEdge ? off!.dx : 0;
     const ody = offEdge ? off!.dy : 0;
+    // Cull by the edge's bounding box, not its endpoints: a long edge can cross
+    // the view (or a cached tile) with both ends outside it.
+    const bi = i * 4;
+    if (
+      boxes[bi] + odx > vx1 ||
+      boxes[bi + 2] + odx < vx0 ||
+      boxes[bi + 1] + ody > vy1 ||
+      boxes[bi + 3] + ody < vy0
+    )
+      continue;
     const fx = e.fx + odx;
     const fy = e.fy + ody;
     const tx = e.tx + odx;
     const ty = e.ty + ody;
-    if (!inView(fx, fy) && !inView(tx, ty)) continue;
     if (hasAlloc && opts.allocated.has(e.fromKey) && opts.allocated.has(e.toKey)) {
       const t = opts.weaponTag.get(e.toKey) ?? opts.weaponTag.get(e.fromKey) ?? 0;
       addSeg(allocPaths[t], fx, fy, tx, ty, e.arc, odx, ody);
@@ -330,11 +369,12 @@ export function renderTree(
       if (ik) {
         // Unallocated passives use the game's desaturated "inactive" icon art.
         const dim = allocated ? null : ik.replace("Active:", "Inactive:");
-        if (dim && set.skillsDisabled.has(dim)) set.skillsDisabled.drawCentered(ctx, dim, px, py);
-        else set.skills.drawCentered(ctx, ik, px, py);
+        if (dim && set.skillsDisabled.has(dim))
+          set.skillsDisabled.drawCentered(ctx, dim, px, py, undefined, 1, devScale);
+        else set.skills.drawCentered(ctx, ik, px, py, undefined, 1, devScale);
       }
       const fk = allocated ? FRAME_ALLOCATED[n.kind] ?? frameKey : frameKey;
-      if (fk) set.frame.drawCentered(ctx, fk, px, py);
+      if (fk) set.frame.drawCentered(ctx, fk, px, py, undefined, 1, devScale);
       ctx.globalAlpha = 1;
     }
 
@@ -424,7 +464,7 @@ export function renderTree(
     ctx.strokeStyle = "#f1d6a0";
     ctx.lineWidth = cssPx(3.5);
     ctx.shadowColor = "#f1d6a0";
-    ctx.shadowBlur = cssPx(20);
+    ctx.shadowBlur = 20 * dpr; // shadowBlur ignores the transform: device px
     ctx.beginPath();
     ctx.arc(focusRing.x, focusRing.y, focusRing.r, 0, Math.PI * 2);
     ctx.stroke();
@@ -456,6 +496,49 @@ export function renderTree(
     }
   }
 
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+/** Hover + focus rings, drawn live over the cached tree layer. Expects the
+ *  context in CSS pixels (transform = dpr scale only). */
+export function renderOverlay(
+  ctx: CanvasRenderingContext2D,
+  cam: Camera,
+  tree: ParsedTree,
+  opts: Pick<RenderOpts, "dpr" | "hoverKey" | "focusKey" | "selectedAsc" | "ascOffset">
+) {
+  const { dpr } = opts;
+  const z = cam.zoom;
+  const ring = (key: string | null, scale: number) => {
+    const n = key ? tree.nodes.get(key) : undefined;
+    if (!n || n.kind === "mastery") return null;
+    const shifted = opts.ascOffset && n.ascendancyId === opts.selectedAsc;
+    const x = n.x + (shifted ? opts.ascOffset!.dx : 0);
+    const y = n.y + (shifted ? opts.ascOffset!.dy : 0);
+    return { x, y, r: DOT[n.kind].r * 1.55 * scale };
+  };
+  const focus = ring(opts.focusKey, 1.3);
+  const hover = opts.hoverKey !== opts.focusKey ? ring(opts.hoverKey, 1.1) : null;
+  if (!focus && !hover) return;
+  ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * (cam.vw / 2 - cam.x * z), dpr * (cam.vh / 2 - cam.y * z));
+  if (hover) {
+    ctx.strokeStyle = "#ece5d6";
+    ctx.lineWidth = 2 / z;
+    ctx.beginPath();
+    ctx.arc(hover.x, hover.y, hover.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (focus) {
+    ctx.save();
+    ctx.strokeStyle = "#f1d6a0";
+    ctx.lineWidth = 3.5 / z;
+    ctx.shadowColor = "#f1d6a0";
+    ctx.shadowBlur = 20 * dpr; // shadowBlur ignores the transform: device px
+    ctx.beginPath();
+    ctx.arc(focus.x, focus.y, focus.r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
