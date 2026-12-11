@@ -21,7 +21,7 @@ const mulInc = (a: R, inc: R): R => [a[0] * (1 + inc[0] / 100), a[1] * (1 + inc[
 
 export interface StatSettings {
   level: number | null; // null = from points spent
-  weaponSet: 1 | 2;
+  weaponSet: 1 | 2 | 3;
   resPenalty: number; // e.g. -60 late game; 0 = none
   questSpirit: number;
 }
@@ -301,7 +301,8 @@ export function computeStats(inp: StatInput): StatSheet {
   }
 
   // Gear: drop the other weapon set, and resolve armour-slot local defences.
-  const off = st.weaponSet === 1 ? /Swap$/ : /^Weapon\d$/;
+  // Slots: set I = Weapon1/2, set II = Weapon1Swap, set III = Weapon1Swap2.
+  const off = st.weaponSet === 1 ? /Swap\d*$/ : st.weaponSet === 2 ? /^Weapon\d$|Swap2$/ : /^Weapon\d$|Swap$/;
   const local = { ar: Z, ev: Z, es: Z, block: Z, spirit: Z };
   const checks: Check[] = [];
   let nItems = 0;

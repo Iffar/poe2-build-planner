@@ -3,7 +3,7 @@ import type { PreviewTag } from "../render/draw";
 /** Point cost shown in the tooltip for the hovered node. */
 export type CostInfo =
   // allocating it (and the path to it) costs `points`; `left` remains after
-  | { kind: "add"; points: number; left: number; asc: boolean }
+  | { kind: "add"; points: number; left: number; asc: boolean; set?: 1 | 2 | 3 }
   // unallocating it frees `points` (it plus everything cut off by it)
   | { kind: "remove"; points: number; asc: boolean }
   // route planner: dropping this target saves `points`

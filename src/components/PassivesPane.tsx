@@ -1,7 +1,8 @@
 import { memo, type ReactNode } from "react";
-import type { Tag } from "../lib/buildState";
+import type { Tag, SetTag } from "../lib/buildState";
 
 interface Props {
+  sets: readonly SetTag[]; // weapon sets available (a third with Master at Arms)
   hasClass: boolean;
   mode: Tag;
   setMode: (m: Tag) => void;
@@ -19,6 +20,7 @@ const MODES: { m: Tag; label: string; hint: string }[] = [
   { m: 0, label: "Both sets", hint: "Clicks allocate passives used by both weapon sets" },
   { m: 1, label: "Set I", hint: "Clicks allocate weapon set I passives (red)" },
   { m: 2, label: "Set II", hint: "Clicks allocate weapon set II passives (green)" },
+  { m: 3, label: "Set III", hint: "Clicks allocate weapon set III passives (blue, from Master at Arms)" },
 ];
 
 function PassivesPane(p: Props) {
@@ -37,7 +39,7 @@ function PassivesPane(p: Props) {
         <>
           <h3 className="pane__heading">Allocate to</h3>
           <div className="seg" role="radiogroup" aria-label="Allocate to">
-            {MODES.map(({ m, label, hint }) => (
+            {MODES.filter(({ m }) => m === 0 || p.sets.includes(m as SetTag)).map(({ m, label, hint }) => (
               <button
                 key={m}
                 role="radio"

@@ -9,6 +9,7 @@ interface Props {
   inventory: BuildInventorySlot[];
   setInventory: (inv: BuildInventorySlot[]) => void;
   selectedAsc: string | null;
+  weaponSets: readonly (1 | 2 | 3)[]; // a third set with Master at Arms
 }
 
 interface Slot {
@@ -19,9 +20,12 @@ interface Slot {
 }
 
 // inventory_id values per the .build format (best-effort PoE2 slot ids).
-const SLOTS = (set: 1 | 2, thirdRing: boolean): Slot[] => [
-  { id: set === 1 ? "Weapon1" : "Weapon1Swap", label: set === 1 ? "Weapon" : "Weapon, set II", family: "weapon", area: "wpn" },
-  { id: set === 1 ? "Weapon2" : "Weapon2Swap", label: set === 1 ? "Off-hand" : "Off-hand, set II", family: "offhand", area: "off" },
+// Weapon slots per set: Weapon1 (set I), Weapon1Swap (set II), Weapon1Swap2 (set III).
+const SET_SUFFIX = ["", "", "Swap", "Swap2"];
+const SET_NAME = ["", "I", "II", "III"];
+const SLOTS = (set: 1 | 2 | 3, thirdRing: boolean): Slot[] => [
+  { id: "Weapon1" + SET_SUFFIX[set], label: set === 1 ? "Weapon" : `Weapon, set ${SET_NAME[set]}`, family: "weapon", area: "wpn" },
+  { id: "Weapon2" + SET_SUFFIX[set], label: set === 1 ? "Off-hand" : `Off-hand, set ${SET_NAME[set]}`, family: "offhand", area: "off" },
   { id: "Helmet", label: "Helmet", family: "helmet", area: "helm" },
   { id: "BodyArmour", label: "Body armour", family: "body", area: "body" },
   { id: "Gloves", label: "Gloves", family: "gloves", area: "glov" },
@@ -50,9 +54,10 @@ function ItemPlate({ item }: { item: UniqueItem }) {
   );
 }
 
-function GearStage({ inventory, setInventory, selectedAsc }: Props) {
+function GearStage({ inventory, setInventory, selectedAsc, weaponSets }: Props) {
   const db = useItemDb();
-  const [set, setSet] = useState<1 | 2>(1);
+  const [setPick, setSet] = useState<1 | 2 | 3>(1);
+  const set = weaponSets.includes(setPick) ? setPick : 1;
   const slots = SLOTS(set, selectedAsc === "Huntress3"); // Ritualist wears a third ring
   const [slotId, setSlotId] = useState<string>("Weapon1");
   const slot = slots.find((s) => s.id === slotId) ?? slots[0];
@@ -86,7 +91,7 @@ function GearStage({ inventory, setInventory, selectedAsc }: Props) {
     <div className="stage stage--gear">
       <section className="doll-wrap" aria-label="Equipment">
         <div className="doll__sets seg seg--tight" role="radiogroup" aria-label="Weapon set">
-          {([1, 2] as const).map((n) => (
+          {weaponSets.map((n) => (
             <button
               key={n}
               role="radio"
@@ -97,7 +102,7 @@ function GearStage({ inventory, setInventory, selectedAsc }: Props) {
                 if (slot.family === "weapon" || slot.family === "offhand") setSlotId(SLOTS(n, false)[slot.family === "weapon" ? 0 : 1].id);
               }}
             >
-              Weapon set {n === 1 ? "I" : "II"}
+              Weapon set {SET_NAME[n]}
             </button>
           ))}
         </div>

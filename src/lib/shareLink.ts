@@ -100,7 +100,7 @@ export function decodeBuild(code: string): SharedBuild | null {
     for (let i = 0; i < n; i++) {
       const id = dv.getUint16(o); o += 2;
       const tag = dv.getUint8(o++);
-      alloc.set(String(id), (tag <= 2 ? tag : 0) as Tag);
+      alloc.set(String(id), (tag <= 3 ? tag : 0) as Tag);
     }
     const ascAlloc = new Set<string>();
     const m = dv.getUint16(o); o += 2;

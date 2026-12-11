@@ -31,6 +31,7 @@
   --asc: #a98bd0;
   --set1: #e0574b;
   --set2: #5cbf6c;
+  --set3: #4f8fe6;
 
   --codex-w: 384px; /* keep in sync with CODEX_WIDTH in App.tsx */
   --topbar-h: 64px; /* keep in sync with TOPBAR_H in App.tsx */
@@ -272,6 +273,10 @@ button:disabled {
   color: #8fe39c;
   box-shadow: inset 0 -2px 0 var(--set2);
 }
+.seg__opt--3.is-on {
+  color: #9cc2ff;
+  box-shadow: inset 0 -2px 0 var(--set3);
+}
 .seg--tight .seg__opt {
   white-space: nowrap;
   padding: 5px 12px;
@@ -377,6 +382,10 @@ button:disabled {
   grid-template-columns: 1fr 1fr;
   gap: 14px;
 }
+.codex__sets--3 {
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+}
 
 .meter__row {
   display: flex;
@@ -415,6 +424,9 @@ button:disabled {
 }
 .meter--set2 .meter__fill {
   background: var(--set2);
+}
+.meter--set3 .meter__fill {
+  background: var(--set3);
 }
 .meter.is-over .meter__val {
   color: var(--blood);
