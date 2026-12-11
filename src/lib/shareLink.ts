@@ -9,6 +9,9 @@
 //   u16 base passive budget
 //   u16 main-tree node count, then per node: u16 skill id, u8 weapon-set tag
 //   u16 ascendancy node count, then per node: u16 skill id
+//   optional: u16 attribute pick count, then per node: u16 skill id, u8 0/1/2
+//     (Str/Dex/Int for "+5 to any Attribute" passives). Older links end
+//     before it; older decoders ignore it.
 // The whole thing is base64url-encoded.
 import type { Tag } from "./buildState";
 
@@ -23,7 +26,11 @@ export interface SharedBuild {
   baseBudget: number;
   alloc: Map<string, Tag>;
   ascAlloc: Set<string>;
+  attrPicks?: Map<string, AttrPick>;
 }
+
+/** Str / Dex / Int chosen on a "+5 to any Attribute" passive. */
+export type AttrPick = 0 | 1 | 2;
 
 const HASH_KEY = "b";
 
@@ -45,7 +52,8 @@ export function encodeBuild(b: SharedBuild): string {
   const asc = b.selectedAsc ?? "";
   const main = [...b.alloc].filter(([k]) => /^\d+$/.test(k));
   const ascNodes = [...b.ascAlloc].filter((k) => /^\d+$/.test(k));
-  const buf = new Uint8Array(4 + asc.length + 2 + 2 + main.length * 3 + 2 + ascNodes.length * 2);
+  const picks = [...(b.attrPicks ?? [])].filter(([k]) => /^\d+$/.test(k) && b.alloc.has(k));
+  const buf = new Uint8Array(4 + asc.length + 2 + 2 + main.length * 3 + 2 + ascNodes.length * 2 + (picks.length ? 2 + picks.length * 3 : 0));
   const dv = new DataView(buf.buffer);
   let o = 0;
   dv.setUint8(o++, FORMAT);
@@ -62,6 +70,13 @@ export function encodeBuild(b: SharedBuild): string {
   dv.setUint16(o, ascNodes.length); o += 2;
   for (const k of ascNodes) {
     dv.setUint16(o, parseInt(k, 10)); o += 2;
+  }
+  if (picks.length) {
+    dv.setUint16(o, picks.length); o += 2;
+    for (const [k, a] of picks) {
+      dv.setUint16(o, parseInt(k, 10)); o += 2;
+      dv.setUint8(o++, a);
+    }
   }
   return toB64Url(buf);
 }
@@ -92,6 +107,15 @@ export function decodeBuild(code: string): SharedBuild | null {
     for (let i = 0; i < m; i++) {
       ascAlloc.add(String(dv.getUint16(o))); o += 2;
     }
+    const attrPicks = new Map<string, AttrPick>();
+    if (o + 2 <= buf.length) {
+      const c = dv.getUint16(o); o += 2;
+      for (let i = 0; i < c; i++) {
+        const id = String(dv.getUint16(o)); o += 2;
+        const a = dv.getUint8(o++);
+        if (a <= 2 && alloc.has(id)) attrPicks.set(id, a as AttrPick);
+      }
+    }
     return {
       version,
       selectedClass: cls === 0 ? null : cls - 1,
@@ -99,6 +123,7 @@ export function decodeBuild(code: string): SharedBuild | null {
       baseBudget,
       alloc,
       ascAlloc,
+      attrPicks,
     };
   } catch {
     return null;

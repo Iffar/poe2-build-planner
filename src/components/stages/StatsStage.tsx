@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from "react";
+import type { AttrPick } from "../../lib/shareLink";
 import { computeStats, fmtR, levelForPoints, type R, type StatInput, type StatSettings, type StatSheet } from "../../lib/stats";
 import { useGemDb, useItemDb } from "../../lib/gemDb";
 import { matchQuery, parseQuery, QUERY_HELP } from "../../lib/query";
@@ -9,23 +10,36 @@ interface Props {
   setSettings: (s: StatSettings) => void;
   pointsSpent: number;
   hasClass: boolean;
+  attrPicks: Map<string, AttrPick>;
+  setAttrPicks: (m: Map<string, AttrPick>) => void;
 }
 
 type OuterProps = Omit<StatInput, "itemDb" | "gemDb" | "settings"> & {
   settings: StatSettings;
   setSettings: (s: StatSettings) => void;
+  setAttrPicks: (m: Map<string, AttrPick>) => void;
 };
 
 /** Loads the gem and item lists (once), sums the build, and shows the sheet. */
 function StatsStageOuter(p: OuterProps) {
   const itemDb = useItemDb();
   const gemDb = useGemDb();
-  const { tree, cls, overrides, alloc, ascAlloc, inventory, skills, settings, pointsSpent } = p;
+  const { tree, cls, overrides, alloc, ascAlloc, attrPicks, inventory, skills, settings, pointsSpent } = p;
   const sheet = useMemo(
-    () => computeStats({ tree, cls, overrides, alloc, ascAlloc, inventory, skills, itemDb, gemDb, settings, pointsSpent }),
-    [tree, cls, overrides, alloc, ascAlloc, inventory, skills, itemDb, gemDb, settings, pointsSpent]
+    () => computeStats({ tree, cls, overrides, alloc, ascAlloc, attrPicks, inventory, skills, itemDb, gemDb, settings, pointsSpent }),
+    [tree, cls, overrides, alloc, ascAlloc, attrPicks, inventory, skills, itemDb, gemDb, settings, pointsSpent]
   );
-  return <StatsStage sheet={sheet} settings={settings} setSettings={p.setSettings} pointsSpent={pointsSpent} hasClass={cls != null} />;
+  return (
+    <StatsStage
+      sheet={sheet}
+      settings={settings}
+      setSettings={p.setSettings}
+      pointsSpent={pointsSpent}
+      hasClass={cls != null}
+      attrPicks={attrPicks}
+      setAttrPicks={p.setAttrPicks}
+    />
+  );
 }
 
 const ELEMENTS = [
@@ -77,29 +91,9 @@ function ResBar({ label, k, v, max }: { label: string; k: string; v: R; max: R }
   );
 }
 
-function Stepper({ label, value, set, tone }: { label: string; value: number; set: (n: number) => void; tone: string }) {
-  return (
-    <label className={`stepper stepper--${tone}`}>
-      <span>{label}</span>
-      <button onClick={() => set(Math.max(0, value - 1))} aria-label={`Fewer ${label} nodes`}>
-        −
-      </button>
-      <input inputMode="numeric" value={value} onChange={(e) => set(Math.max(0, parseInt(e.target.value || "0", 10) || 0))} aria-label={`${label} nodes`} />
-      <button onClick={() => set(value + 1)} aria-label={`More ${label} nodes`}>
-        +
-      </button>
-    </label>
-  );
-}
-
-function StatsStage({ sheet, settings: st, setSettings, pointsSpent, hasClass }: Props) {
+function StatsStage({ sheet, settings: st, setSettings, pointsSpent, hasClass, attrPicks, setAttrPicks }: Props) {
   const [q, setQ] = useState("");
   const set = (p: Partial<StatSettings>) => setSettings({ ...st, ...p });
-  const setPick = (i: number, n: number) => {
-    const picks = [...st.attrPicks] as [number, number, number];
-    picks[i] = n;
-    set({ attrPicks: picks });
-  };
 
   const groups = useMemo(() => {
     const query = parseQuery(q);
@@ -114,22 +108,23 @@ function StatsStage({ sheet, settings: st, setSettings, pointsSpent, hasClass }:
 
   const failing = sheet.checks.filter((c) => c.short.length);
 
-  // Spread the "+5 to any Attribute" nodes so every gem and item requirement
-  // is met where possible; leftovers stay unassigned.
+  // Pick Str/Dex/Int for the still-unpicked "+5 to any Attribute" passives so
+  // every gem and item requirement is met where possible. Picks made on the
+  // tree are kept; leftovers stay unpicked.
   const autoAssign = () => {
     const each = sheet.anyAttr.each || 5;
-    const vals = [sheet.attrs.str[0], sheet.attrs.dex[0], sheet.attrs.int[0]];
-    const without = vals.map((v, i) => v - Math.min(st.attrPicks[i], sheet.anyAttr.nodes) * each);
+    const have = [sheet.attrs.str[0], sheet.attrs.dex[0], sheet.attrs.int[0]];
     const need = [0, 1, 2].map((i) => Math.max(0, ...sheet.checks.map((c) => c.need[i])));
-    let left = sheet.anyAttr.nodes;
-    const picks: [number, number, number] = [0, 0, 0];
-    for (const i of [0, 1, 2].sort((a, b) => need[b] - without[b] - (need[a] - without[a]))) {
-      const n = Math.min(left, Math.max(0, Math.ceil((need[i] - without[i]) / each)));
-      picks[i] = n;
-      left -= n;
+    const keys = [...sheet.anyAttr.unpicked];
+    const next = new Map(attrPicks);
+    for (const i of [0, 1, 2].sort((a, b) => need[b] - have[b] - (need[a] - have[a]))) {
+      let n = Math.max(0, Math.ceil((need[i] - have[i]) / each));
+      while (n-- > 0 && keys.length) next.set(keys.shift()!, i as AttrPick);
     }
-    set({ attrPicks: picks });
+    setAttrPicks(next);
   };
+  const clearPicks = () => setAttrPicks(new Map());
+
   const { str, dex, int } = sheet.attrs;
   const empty = sheet.counts.passives + sheet.counts.asc + sheet.counts.items === 0;
 
@@ -187,19 +182,24 @@ function StatsStage({ sheet, settings: st, setSettings, pointsSpent, hasClass }:
         {sheet.anyAttr.nodes > 0 && (
           <div className="anyattr">
             <p className="pane__hint">
-              You have {sheet.anyAttr.nodes} “+{sheet.anyAttr.each} to any Attribute” passive{sheet.anyAttr.nodes === 1 ? "" : "s"}.{" "}
-              {sheet.anyAttr.unassigned > 0 ? `${sheet.anyAttr.unassigned} not assigned yet.` : "All assigned."}
+              {sheet.anyAttr.nodes} “+{sheet.anyAttr.each} to any Attribute” passive{sheet.anyAttr.nodes === 1 ? "" : "s"}:{" "}
+              <span className="anyattr__n anyattr__n--str">{sheet.anyAttr.picked[0]} Str</span>,{" "}
+              <span className="anyattr__n anyattr__n--dex">{sheet.anyAttr.picked[1]} Dex</span>,{" "}
+              <span className="anyattr__n anyattr__n--int">{sheet.anyAttr.picked[2]} Int</span>
+              {sheet.anyAttr.unpicked.length > 0 && <>, {sheet.anyAttr.unpicked.length} not picked</>}. On the passive tree, hold 1, 2 or 3 while clicking one to pick Str, Dex or Int.
             </p>
             <div className="anyattr__row">
-              <Stepper label="Str" tone="str" value={st.attrPicks[0]} set={(n) => setPick(0, n)} />
-              <Stepper label="Dex" tone="dex" value={st.attrPicks[1]} set={(n) => setPick(1, n)} />
-              <Stepper label="Int" tone="int" value={st.attrPicks[2]} set={(n) => setPick(2, n)} />
+              {sheet.checks.length > 0 && sheet.anyAttr.unpicked.length > 0 && (
+                <button className="btn btn--quiet btn--small" onClick={autoAssign}>
+                  Pick the rest to meet requirements
+                </button>
+              )}
+              {attrPicks.size > 0 && (
+                <button className="btn btn--quiet btn--small" onClick={clearPicks}>
+                  Clear picks
+                </button>
+              )}
             </div>
-            {sheet.checks.length > 0 && (
-              <button className="btn btn--quiet btn--small" onClick={autoAssign}>
-                Assign to meet requirements
-              </button>
-            )}
           </div>
         )}
 

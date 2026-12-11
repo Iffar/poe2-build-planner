@@ -2275,6 +2275,78 @@ textarea.note-item__input {
 }
 
 
+/* ---- "+5 to any Attribute" picker on the tree ---------------------------- */
+.attr-chooser {
+  position: fixed;
+  z-index: 70;
+  width: 180px;
+  padding: 8px;
+  display: grid;
+  gap: 3px;
+  background: rgba(14, 12, 10, 0.97);
+  box-shadow: var(--edge), 0 10px 30px rgba(0, 0, 0, 0.6);
+}
+.attr-chooser__title {
+  padding: 2px 4px 6px;
+  font-size: 13px;
+  color: var(--ash);
+}
+.attr-chooser__opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 14px;
+  color: var(--vellum);
+  text-align: left;
+}
+.attr-chooser__opt:hover,
+.attr-chooser__opt.is-on {
+  background: var(--slab-2);
+}
+.attr-chooser__opt.is-on {
+  box-shadow: inset 2px 0 0 var(--ember);
+}
+.attr-chooser__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.attr-chooser__opt--0 { --tone: #b5493c; }
+.attr-chooser__opt--1 { --tone: #4c9a57; }
+.attr-chooser__opt--2 { --tone: #5470c4; }
+.attr-chooser kbd {
+  margin-left: auto;
+  padding: 0 5px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ash);
+  box-shadow: var(--edge);
+}
+.attr-chooser__foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+.tooltip__pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  margin: 6px 14px 0;
+  padding-top: 5px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 13px;
+  color: var(--ash);
+}
+.tooltip__pickv--0 { color: #d0786c; }
+.tooltip__pickv--1 { color: #7cc487; }
+.tooltip__pickv--2 { color: #8ea4e6; }
+.tooltip__keys {
+  color: var(--ash-lo);
+}
+
 /* ---- Stats step: character sheet + summed modifiers --------------------- */
 .stage--stats {
   display: grid;
@@ -2360,44 +2432,15 @@ textarea.note-item__input {
   gap: 6px;
 }
 .anyattr .btn--quiet {
-  justify-self: start;
   padding-left: 0;
 }
 .anyattr__row {
   display: flex;
-  gap: 6px;
+  gap: 18px;
 }
-.stepper {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  font-size: 13px;
-  color: var(--ash);
-}
-.stepper > span {
-  margin-right: 4px;
-  border-bottom: 2px solid var(--tone);
-}
-.stepper--str { --tone: #a8473a; }
-.stepper--dex { --tone: #4c9a57; }
-.stepper--int { --tone: #5470c4; }
-.stepper button {
-  width: 22px;
-  height: 26px;
-  color: var(--ember);
-  background: var(--basalt);
-  box-shadow: var(--edge);
-}
-.stepper input {
-  width: 32px;
-  height: 26px;
-  text-align: center;
-  background: var(--basalt);
-  border: 0;
-  box-shadow: var(--edge);
-  color: var(--vellum);
-}
+.anyattr__n--str { color: #d0786c; }
+.anyattr__n--dex { color: #7cc487; }
+.anyattr__n--int { color: #8ea4e6; }
 .resists {
   display: grid;
   gap: 8px;

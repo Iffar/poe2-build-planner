@@ -101,6 +101,7 @@ export interface RenderOpts {
   planEdges: Set<string>; // edgeId()s along the planned route
   planTargets: Set<string>; // nodes the route was asked to reach
   notedKeys: Set<string>; // nodes that have a planner note → show a badge
+  attrPicks: Map<string, number>; // "+5 to any Attribute" picks → coloured letter badge
   time: number;
 }
 
@@ -395,6 +396,8 @@ export function renderTree(
   let hoverRing: Single | null = null;
   const hasNotes = opts.notedKeys.size > 0;
   const noteBadges: { x: number; y: number; nr: number }[] = [];
+  const hasPicks = opts.attrPicks.size > 0;
+  const pickBadges: { x: number; y: number; nr: number; a: number }[] = [];
 
   const frameW = (key: string) => (set.frame.frames[key]?.w ?? 100) / set.frame.scale;
 
@@ -510,6 +513,10 @@ export function renderTree(
     if (opts.focusKey === n.key) focusRing = { x: px, y: py, r: ringR * 1.3 };
     else if (opts.hoverKey === n.key) hoverRing = { x: px, y: py, r: ringR * 1.1 };
     if (hasNotes && opts.notedKeys.has(n.key)) noteBadges.push({ x: px, y: py, nr: natural * 0.5 });
+    if (hasPicks && allocated) {
+      const a = opts.attrPicks.get(n.key);
+      if (a != null) pickBadges.push({ x: px, y: py, nr: natural * 0.5, a });
+    }
   }
 
   // draw dot buckets
@@ -602,8 +609,34 @@ export function renderTree(
     }
   }
 
+  if (pickBadges.length) {
+    // Str/Dex/Int picked on "+5 to any Attribute": a gem-coloured disc with its letter.
+    const r = cssPx(7.5);
+    ctx.save();
+    ctx.font = `700 ${cssPx(10)}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const b of pickBadges) {
+      const ox = b.x - b.nr * 0.7;
+      const oy = b.y - b.nr * 0.7;
+      ctx.fillStyle = PICK_COLOR[b.a];
+      ctx.beginPath();
+      ctx.arc(ox, oy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#0d0b09";
+      ctx.lineWidth = cssPx(1.2);
+      ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.fillText(PICK_LETTER[b.a], ox, oy + cssPx(0.5));
+    }
+    ctx.restore();
+  }
+
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
+
+const PICK_COLOR = ["#b5493c", "#4c9a57", "#5470c4"];
+const PICK_LETTER = ["S", "D", "I"];
 
 /** Hover + focus rings, drawn live over the cached tree layer. Expects the
  *  context in CSS pixels (transform = dpr scale only). */
