@@ -4,6 +4,8 @@ A Path of Exile 2 (1.0) build planner: passive tree, ascendancies, weapon-swap
 passives, shareable build links, Path of Building import and in-game `.build`
 export.
 
+**Live:** https://iffar.github.io/poe2-build-planner/
+
 Based on [natwarth/poe2-skilltree](https://github.com/natwarth/poe2-skilltree)
 (MIT, see `LICENSE`). Tree data and art come from GGG's official
 [poe2-skilltree-export](https://github.com/grindinggear/poe2-skilltree-export).
