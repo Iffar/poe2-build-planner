@@ -115,6 +115,7 @@ jobs:
       contents: write
       pull-requests: write
       actions: write # to start the deploy after merging
+      statuses: write # to report "build" on the PR (see ci.yml)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -168,6 +169,13 @@ jobs:
             num="$(gh api "repos/$REPO/pulls" -f title="$title" -f body="$body" -f head="$BRANCH" -f base="$BASE" --jq .number)"
           fi
           echo "PR #$num"
+
+          # PRs opened with this token don't trigger ci.yml, so report the
+          # required "build" status from this run's build + data check.
+          sha="$(git rev-parse HEAD)"
+          [ "$ok" = true ] && state=success || state=failure
+          gh api "repos/$REPO/statuses/$sha" -f state="$state" -f context=build \
+            -f description="Built and checked by the upstream-data workflow" -f target_url="$RUN_URL" >/dev/null
 
           if [ "$ok" = true ]; then
             gh api -X PUT "repos/$REPO/pulls/$num/merge" -f merge_method=squash >/dev/null
