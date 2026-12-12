@@ -13,6 +13,7 @@ export const MAX_INFLATED_BYTES = 16 * 1024 * 1024;
 const MAX_TEXT = 10_000;
 const MAX_LIST = 500;
 const MAX_BUDGET = 1000;
+const MAX_GRANTED = 20;
 
 export interface LoadedSelection {
   selectedClass: number | null;
@@ -21,6 +22,8 @@ export interface LoadedSelection {
   ascAlloc: Set<string>;
   // weapon set of each allocated Master at Arms Weapon Mastery
   ascTags?: Map<string, SetTag>;
+  // passives allocated by items (anoints)
+  granted?: Set<string>;
 }
 
 /** Keep only a class, ascendancy and nodes that exist in `tree`. */
@@ -65,7 +68,13 @@ export function sanitizeSelection<T extends LoadedSelection>(tree: ParsedTree, s
       taken.add(t);
     } else ascAlloc.delete(k);
   }
-  return { ...s, selectedClass: cls, selectedAsc: asc, alloc, ascAlloc, ascTags };
+  // Only anointable / item-only notables can be granted by items.
+  const granted = new Set<string>();
+  for (const k of s.granted ?? []) {
+    const n = tree.nodes.get(k);
+    if (n && !n.ascendancyId && (n.recipe || n.itemOnly) && granted.size < MAX_GRANTED) granted.add(k);
+  }
+  return { ...s, selectedClass: cls, selectedAsc: asc, alloc, ascAlloc, ascTags, granted };
 }
 
 export function clampBudget(n: unknown, fallback: number): number {

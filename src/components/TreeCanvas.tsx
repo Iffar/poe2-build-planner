@@ -31,6 +31,7 @@ interface Props {
   overrides: Map<string, NodeOverride> | null;
   allocated: Set<string>;
   weaponTag: Map<string, 1 | 2 | 3>;
+  granted: Set<string>; // anointed / item-granted passives
   ascOffset: { dx: number; dy: number } | null;
   notedKeys: Set<string>;
   attrPicks: Map<string, number>;
@@ -189,6 +190,7 @@ function TreeCanvas(props: Props) {
           overrides: p.overrides,
           allocated: p.allocated,
           weaponTag: p.weaponTag,
+          granted: p.granted,
           ascOffset: p.ascOffset,
           previewKeys: EMPTY_KEYS,
           previewEdges: null,

@@ -26,12 +26,12 @@ type OuterProps = Omit<StatInput, "itemDb" | "gemDb" | "settings"> & {
 function StatsStageOuter(p: OuterProps) {
   const itemDb = useItemDb();
   const gemDb = useGemDb();
-  const { tree, cls, overrides, alloc, ascAlloc, ascTags, attrPicks, inventory, skills, pointsSpent } = p;
+  const { tree, cls, overrides, alloc, ascAlloc, ascTags, granted, attrPicks, inventory, skills, pointsSpent } = p;
   // Set III only exists with Master at Arms' Manifold Master.
   const settings = p.weaponSets.includes(p.settings.weaponSet) ? p.settings : { ...p.settings, weaponSet: 1 as const };
   const sheet = useMemo(
-    () => computeStats({ tree, cls, overrides, alloc, ascAlloc, ascTags, attrPicks, inventory, skills, itemDb, gemDb, settings, pointsSpent }),
-    [tree, cls, overrides, alloc, ascAlloc, ascTags, attrPicks, inventory, skills, itemDb, gemDb, settings, pointsSpent]
+    () => computeStats({ tree, cls, overrides, alloc, ascAlloc, ascTags, granted, attrPicks, inventory, skills, itemDb, gemDb, settings, pointsSpent }),
+    [tree, cls, overrides, alloc, ascAlloc, ascTags, granted, attrPicks, inventory, skills, itemDb, gemDb, settings, pointsSpent]
   );
   return (
     <StatsStage

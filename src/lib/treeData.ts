@@ -154,6 +154,8 @@ export async function loadTree(version: string, onProgress?: ProgressFn): Promis
       grantedPassivePoints: n.grantedPassivePoints,
       mcOption: !!n.isMultipleChoiceOption,
       free: n.isFree || undefined,
+      recipe: n.recipe?.length ? n.recipe : undefined,
+      itemOnly: n.isBlighted || undefined,
       weaponMastery: (n.isFree && /^Weapon Mastery\b/.test(n.name ?? "")) || undefined,
       mcParent: n.multipleChoiceParent != null ? String(n.multipleChoiceParent) : undefined,
       variants: n.variantEffects?.map((v) => v.stats),

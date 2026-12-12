@@ -47,7 +47,8 @@ export function makeLevel(startStr: string, endStr: string): LevelInterval | und
   return undefined;
 }
 
-export type BuildPassiveEntry = string | { id: string; weapon_set?: number; additional_text?: string };
+// allocated_by_item: planner extension for anointed / item-granted passives
+export type BuildPassiveEntry = string | { id: string; weapon_set?: number; additional_text?: string; allocated_by_item?: boolean };
 
 // File shapes (supports may be bare ids or objects in a real .build).
 type RawSupport = string | { id: string; level_interval?: LevelInterval; additional_text?: string };
@@ -106,7 +107,8 @@ export function exportBuild(
   ascAlloc: Set<string>,
   selectedAsc: string | null,
   doc: PlannerDoc,
-  ascTags: Map<string, SetTag> = new Map()
+  ascTags: Map<string, SetTag> = new Map(),
+  granted: Set<string> = new Set()
 ): BuildFile {
   const noteFor = (key: string) => doc.notes[key]?.trim();
   const passives: BuildPassiveEntry[] = [];
@@ -134,6 +136,11 @@ export function exportBuild(
       if (note) e.additional_text = note;
       passives.push(e);
     }
+  }
+
+  for (const key of granted) {
+    const id = tree.nodes.get(key)?.id;
+    if (id) passives.push({ id, allocated_by_item: true });
   }
 
   const body: BuildBody = { name: doc.name.trim() || "Untitled Build" };
@@ -173,6 +180,7 @@ export interface ParsedBuild {
   alloc: Map<string, Tag>;
   ascAlloc: Set<string>;
   ascTags: Map<string, SetTag>;
+  granted: Set<string>;
   doc: PlannerDoc;
 }
 
@@ -187,6 +195,7 @@ export function parseBuildFile(text: string, tree: ParsedTree): ParsedBuild {
   const alloc = new Map<string, Tag>();
   const ascAlloc = new Set<string>();
   const ascTags = new Map<string, SetTag>();
+  const granted = new Set<string>();
   const notes: Record<string, string> = Object.create(null);
 
   for (const entry of Array.isArray(body.passives) ? body.passives : []) {
@@ -196,6 +205,10 @@ export function parseBuildFile(text: string, tree: ParsedTree): ParsedBuild {
     if (typeof id !== "string") continue;
     const key = idToKey.get(id);
     if (!key) continue;
+    if (typeof entry !== "string" && entry.allocated_by_item === true) {
+      granted.add(key);
+      continue;
+    }
     if (tree.nodes.get(key)?.ascendancyId) {
       ascAlloc.add(key);
       if (ws === 1 || ws === 2 || ws === 3) ascTags.set(key, ws);
@@ -219,7 +232,7 @@ export function parseBuildFile(text: string, tree: ParsedTree): ParsedBuild {
     new Set(tree.nodes.keys())
   );
 
-  return sanitizeSelection(tree, { selectedClass, selectedAsc, alloc, ascAlloc, ascTags, doc });
+  return sanitizeSelection(tree, { selectedClass, selectedAsc, alloc, ascAlloc, ascTags, granted, doc });
 }
 
 /** Class from the ascendancy prefix, else the class start that best reaches the allocation. */

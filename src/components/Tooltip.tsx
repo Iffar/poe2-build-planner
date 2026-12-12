@@ -1,5 +1,5 @@
 import type { TreeNode, DiffEntry, NodeOverride } from "../types";
-import { cleanStat, KIND_LABEL } from "../lib/text";
+import { cleanStat, emotionName, KIND_LABEL } from "../lib/text";
 import { DIFF_COLORS } from "../lib/diff";
 import MarkupText from "./MarkupText";
 import { pts, type CostInfo } from "../lib/pathCost";
@@ -48,6 +48,7 @@ export default function Tooltip({ node, x, y, diff, diffOn, override, className,
       </div>
       {node.unlock && <div className="tooltip__unseen">Only with {node.unlock.label}</div>}
       {node.requires && <div className="tooltip__unseen">Requires {node.requires.label}</div>}
+      {node.itemOnly && <div className="tooltip__unseen">Only from an item (anoint or "Allocates")</div>}
       {stats.map((s, i) =>
         cleanStat(s)
           .split("\n")
@@ -83,6 +84,9 @@ export default function Tooltip({ node, x, y, diff, diffOn, override, className,
         <div className="tooltip__stat" style={{ color: "var(--ink-faint)" }}>
           Mastery — grants a choice of bonuses.
         </div>
+      )}
+      {node.recipe && (
+        <div className="tooltip__anoint">Anoint: {node.recipe.map(emotionName).join(", ")}</div>
       )}
       {node.flavourText.length > 0 && (
         <div className="tooltip__flavour">{node.flavourText.join(" ")}</div>

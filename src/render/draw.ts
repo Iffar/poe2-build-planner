@@ -35,6 +35,8 @@ export const PLAN_COLOR = "#7cc4ef";
 const REMOVE_COLOR = "#b9ad98";
 // Passives revealed by an ascendancy (Oracle's The Unseen Path).
 export const UNSEEN_COLOR = "#b58cf0";
+// Passives allocated by an item (amulet anoint).
+export const GRANTED_COLOR = "#4fd1c5";
 
 // Zoomed-out dots for unallocated passives: muted stone tones, as in-game,
 // so allocated (bright) paths read clearly against the rest.
@@ -93,6 +95,7 @@ export interface RenderOpts {
   overrides: Map<string, NodeOverride> | null;
   allocated: Set<string>;
   weaponTag: Map<string, 1 | 2 | 3>;
+  granted?: Set<string>; // anointed / item-granted passives (free, unconnected)
   ascOffset: { dx: number; dy: number } | null; // shifts the selected ascendancy to centre
   previewKeys: Set<string>; // path a hovered node would allocate
   previewEdges: Set<string> | null; // exact edges of that path, when known
@@ -424,7 +427,7 @@ export function renderTree(
       const d = DOT[n.kind];
       if (allocated) {
         const wt = opts.weaponTag.get(n.key);
-        const color = wt ? SET_COLOR[wt] : ALLOC_DOT;
+        const color = wt ? SET_COLOR[wt] : opts.granted?.has(n.key) ? GRANTED_COLOR : ALLOC_DOT;
         const bk = `alloc-${color}`;
         let b = dotBuckets.get(bk);
         if (!b) dotBuckets.set(bk, (b = { color, alpha: 1, path: new Path2D() }));
@@ -494,6 +497,13 @@ export function renderTree(
       if (!p) ringBuckets.set(c, (p = new Path2D()));
       p.moveTo(px + ringR, py);
       p.arc(px, py, ringR, 0, Math.PI * 2);
+    }
+    if (opts.granted?.has(n.key)) {
+      let p = ringBuckets.get(GRANTED_COLOR);
+      if (!p) ringBuckets.set(GRANTED_COLOR, (p = new Path2D()));
+      const r = DOT[n.kind].r * 1.45;
+      p.moveTo(px + r, py);
+      p.arc(px, py, r, 0, Math.PI * 2);
     }
     const wt = opts.weaponTag.get(n.key);
     if (wt) {

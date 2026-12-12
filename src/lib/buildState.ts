@@ -57,6 +57,9 @@ export interface BuildState {
   ascAlloc: Set<string>;
   // Weapon set of each allocated Master at Arms Weapon Mastery (one per set).
   ascTags: Map<string, SetTag>;
+  // Passives allocated by items (amulet anoints, "Allocates ..." mods): free,
+  // need no connection, active on every weapon set.
+  granted: Set<string>;
   baseBudget: number;
 }
 
@@ -67,6 +70,7 @@ export const initialBuild: BuildState = {
   alloc: new Map(),
   ascAlloc: new Set(),
   ascTags: new Map(),
+  granted: new Set(),
   baseBudget: 123,
 };
 
@@ -78,6 +82,7 @@ export type BuildAction =
   | { type: "allocateKeys"; keys: string[]; tree: ParsedTree }
   | { type: "pruneLocked"; tree: ParsedTree }
   | { type: "setBudget"; n: number }
+  | { type: "toggleGranted"; key: string }
   | { type: "clear" }
   | {
       type: "load";
@@ -86,6 +91,7 @@ export type BuildAction =
       alloc: Map<string, Tag>;
       ascAlloc: Set<string>;
       ascTags?: Map<string, SetTag>;
+      granted?: Set<string>;
     };
 
 const tagCount = (alloc: Map<string, Tag>, tag: Tag) => {
@@ -312,7 +318,12 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
       return { ...s, mode, alloc: changed ? supported(a.tree.adjacency, next, sk) : s.alloc };
     }
     case "clear":
-      return { ...s, alloc: new Map(), ascAlloc: new Set(), ascTags: new Map() };
+      return { ...s, alloc: new Map(), ascAlloc: new Set(), ascTags: new Map(), granted: new Set() };
+    case "toggleGranted": {
+      const granted = new Set(s.granted);
+      if (!granted.delete(a.key)) granted.add(a.key);
+      return { ...s, granted };
+    }
     case "load":
       return {
         ...s,
@@ -322,6 +333,7 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
         alloc: a.alloc,
         ascAlloc: a.ascAlloc,
         ascTags: keepTags(a.ascTags ?? new Map(), a.ascAlloc),
+        granted: a.granted ?? new Set(),
       };
     case "clickNode": {
       const { node, tree } = a;

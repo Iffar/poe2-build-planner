@@ -24,6 +24,7 @@ import RoutePlanner, { type RouteSummary } from "./components/RoutePlanner";
 import type { ParsedTree, TreeNode, VersionDiff } from "./types";
 import TreeCanvas, { type FocusTarget } from "./components/TreeCanvas";
 import SearchPanel from "./components/SearchPanel";
+import AnointPicker from "./components/AnointPicker";
 import VersionPanel from "./components/VersionPanel";
 import Controls from "./components/Controls";
 import HoverLayer, { type HoverHandle } from "./components/HoverLayer";
@@ -102,7 +103,7 @@ export default function App() {
 
   // all selection + build-planner state in one reducer
   const [build, dispatch] = useReducer(buildReducer, initialBuild);
-  const { selectedClass, selectedAsc, mode, alloc, ascAlloc, ascTags, baseBudget } = build;
+  const { selectedClass, selectedAsc, mode, alloc, ascAlloc, ascTags, granted, baseBudget } = build;
   const attrPicks = useMemo(() => {
     const m = new Map<string, AttrPick>();
     for (const [k, a] of attrPicksRaw) if (alloc.has(k)) m.set(k, a);
@@ -126,8 +127,8 @@ export default function App() {
 
   // ---- share link: keep #b=… in the address bar in sync with the build ----
   const currentShare = useCallback(
-    (): SharedBuild => ({ version, selectedClass, selectedAsc, baseBudget, alloc, ascAlloc, attrPicks, ascTags }),
-    [version, selectedClass, selectedAsc, baseBudget, alloc, ascAlloc, attrPicks, ascTags]
+    (): SharedBuild => ({ version, selectedClass, selectedAsc, baseBudget, alloc, ascAlloc, attrPicks, ascTags, granted }),
+    [version, selectedClass, selectedAsc, baseBudget, alloc, ascAlloc, attrPicks, ascTags, granted]
   );
   useEffect(() => {
     if (!hashRestored.current) return;
@@ -190,6 +191,7 @@ export default function App() {
           alloc: shared.alloc,
           ascAlloc: shared.ascAlloc,
           ascTags: shared.ascTags,
+          granted: shared.granted,
         });
         const picks = new Map<string, AttrPick>();
         const pt = shared.version === "1.0" ? t05 : t04;
@@ -452,11 +454,11 @@ export default function App() {
   const onExport = useCallback(() => {
     const t = trees.current?.[version];
     if (!t) return;
-    downloadBuild(exportBuild(t, alloc, ascAlloc, selectedAsc, doc, ascTags));
-  }, [version, alloc, ascAlloc, ascTags, selectedAsc, doc]);
+    downloadBuild(exportBuild(t, alloc, ascAlloc, selectedAsc, doc, ascTags, granted));
+  }, [version, alloc, ascAlloc, ascTags, granted, selectedAsc, doc]);
 
   const applyParsedBuild = useCallback(
-    (parsed: { selectedClass: number | null; selectedAsc: string | null; alloc: Map<string, import("./lib/buildState").Tag>; ascAlloc: Set<string>; ascTags?: Map<string, import("./lib/buildState").SetTag>; doc: PlannerDoc }, t: import("./types").ParsedTree) => {
+    (parsed: { selectedClass: number | null; selectedAsc: string | null; alloc: Map<string, import("./lib/buildState").Tag>; ascAlloc: Set<string>; ascTags?: Map<string, import("./lib/buildState").SetTag>; granted?: Set<string>; doc: PlannerDoc }, t: import("./types").ParsedTree) => {
       dispatch({
         type: "load",
         selectedClass: parsed.selectedClass,
@@ -464,6 +466,7 @@ export default function App() {
         alloc: parsed.alloc,
         ascAlloc: parsed.ascAlloc,
         ascTags: parsed.ascTags,
+        granted: parsed.granted,
       });
       setDoc(parsed.doc);
       setAttrPicks(new Map());
@@ -529,13 +532,14 @@ export default function App() {
     if (!tree) return s;
     alloc.forEach((_t, k) => s.add(k));
     ascAlloc.forEach((k) => s.add(k));
+    granted.forEach((k) => s.add(k)); // anointed / item-granted passives
     if (startKey) s.add(startKey);
     if (selectedAsc) {
       const a = tree.ascStart.get(selectedAsc);
       if (a) s.add(a.key);
     }
     return s;
-  }, [tree, alloc, ascAlloc, startKey, selectedAsc]);
+  }, [tree, alloc, ascAlloc, granted, startKey, selectedAsc]);
 
   const weaponTag = useMemo(() => {
     const m = new Map<string, 1 | 2 | 3>();
@@ -718,6 +722,17 @@ export default function App() {
     [tree, selectedClass, selectedAsc, mode, alloc, ascAlloc, ascTags, planning, planTargets, route, budgetLeft, ascUsed, wsRules, setCounts]
   );
 
+  // Notables an item can allocate (anointable or item-only), and those it does.
+  const anointable = useMemo(
+    () => (tree ? tree.nodeList.filter((n) => !n.ascendancyId && (n.recipe || n.itemOnly) && n.name && !/Socket/.test(n.name)) : []),
+    [tree]
+  );
+  const grantedNodes = useMemo(
+    () => (tree ? [...granted].map((k) => tree.nodes.get(k)).filter((n): n is TreeNode => !!n) : []),
+    [tree, granted]
+  );
+  const toggleGranted = useCallback((key: string) => dispatch({ type: "toggleGranted", key }), []);
+
   const planTargetNodes = useMemo(
     () => (tree ? planTargets.map((k) => tree.nodes.get(k)).filter((n): n is TreeNode => !!n) : []),
     [tree, planTargets]
@@ -782,6 +797,7 @@ export default function App() {
         overrides={activeOverrides}
         allocated={allocated}
         weaponTag={weaponTag}
+        granted={granted}
         ascOffset={ascOffset}
         notedKeys={notedKeys}
         attrPicks={attrPicks}
@@ -862,8 +878,16 @@ export default function App() {
             bonus={bonus}
             setBaseBudget={setBaseBudget}
             onClearPassives={clearBuild}
-            canClear={alloc.size > 0 || ascAlloc.size > 0}
+            canClear={alloc.size > 0 || ascAlloc.size > 0 || granted.size > 0}
             onChooseClass={() => goToStep("class")}
+            anoint={
+              <AnointPicker
+                anointable={anointable}
+                granted={grantedNodes}
+                onToggle={toggleGranted}
+                onFocus={pickSearch}
+              />
+            }
             route={
               <RoutePlanner
                 planning={planning}
@@ -906,6 +930,7 @@ export default function App() {
           alloc={alloc}
           ascAlloc={ascAlloc}
           ascTags={ascTags}
+          granted={granted}
           attrPicks={attrPicks}
           setAttrPicks={setAttrPicks}
           inventory={doc.inventory}
