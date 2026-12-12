@@ -2,7 +2,10 @@ import { reach, pathFrom, prunedSet } from "./allocation";
 import type { ParsedTree, TreeNode } from "../types";
 
 export const ASC_BUDGET = 8;
-export const SWAP_MAX = 25; // base weapon set points: max passives PER weapon set
+// Weapon set points from the campaign's Books of Specialisation: the most
+// passives any one weapon set can hold. They are not extra points: a regular
+// point spent on a weapon set is spent once for every set (see mainCost).
+export const SWAP_MAX = 24;
 
 // Weapon-set tag on an allocated main-tree node: 0 = shared (gold),
 // 1 = Set I (red), 2 = Set II (green), 3 = Set III (blue; Master at Arms).
@@ -14,6 +17,24 @@ export type SetTag = 1 | 2 | 3;
  * (base plus points converted by nodes such as Witchhunter's Weapon Master)
  * and whether a third weapon set exists (Master at Arms' Manifold Master).
  */
+/**
+ * Regular passive points the main-tree allocation costs. As in game (and Path
+ * of Building), a point placed on a weapon set holds a different passive in
+ * each set, so only the fullest set costs points: shared + max(Set I, II, III).
+ */
+export function mainCost(alloc: Map<string, Tag>): number {
+  const c = [0, 0, 0, 0];
+  alloc.forEach((t) => c[t]++);
+  return c[0] + Math.max(c[1], c[2], c[3]);
+}
+
+/** Passives allocated per weapon set: [Set I, Set II, Set III]. */
+export function setCountsOf(alloc: Map<string, Tag>): [number, number, number] {
+  const c: [number, number, number] = [0, 0, 0];
+  alloc.forEach((t) => t !== 0 && c[t - 1]++);
+  return c;
+}
+
 export function weaponSetRules(
   tree: ParsedTree,
   st: Pick<BuildState, "ascAlloc">
@@ -34,6 +55,11 @@ export interface BuildState {
   mode: Tag; // brush: which layer new allocations belong to
   alloc: Map<string, Tag>; // main-tree allocations -> weapon tag
   ascAlloc: Set<string>;
+  // Weapon set of each allocated Master at Arms Weapon Mastery (one per set).
+  ascTags: Map<string, SetTag>;
+  // Passives allocated by items (amulet anoints, "Allocates ..." mods): free,
+  // need no connection, active on every weapon set.
+  granted: Set<string>;
   baseBudget: number;
 }
 
@@ -43,6 +69,8 @@ export const initialBuild: BuildState = {
   mode: 0,
   alloc: new Map(),
   ascAlloc: new Set(),
+  ascTags: new Map(),
+  granted: new Set(),
   baseBudget: 123,
 };
 
@@ -54,6 +82,7 @@ export type BuildAction =
   | { type: "allocateKeys"; keys: string[]; tree: ParsedTree }
   | { type: "pruneLocked"; tree: ParsedTree }
   | { type: "setBudget"; n: number }
+  | { type: "toggleGranted"; key: string }
   | { type: "clear" }
   | {
       type: "load";
@@ -61,6 +90,8 @@ export type BuildAction =
       selectedAsc: string | null;
       alloc: Map<string, Tag>;
       ascAlloc: Set<string>;
+      ascTags?: Map<string, SetTag>;
+      granted?: Set<string>;
     };
 
 const tagCount = (alloc: Map<string, Tag>, tag: Tag) => {
@@ -93,18 +124,47 @@ function supported(adj: Map<string, string[]>, alloc: Map<string, Tag>, start: s
  * unreachable, or would exceed a cap). Used for the hover preview and reused
  * by the reducer to stay consistent.
  */
-/** Ascendancy points spent — multiple-choice options are free. */
-function ascPoints(set: Set<string>, tree: ParsedTree): number {
+/** Whether an ascendancy passive costs a point (multiple-choice options and free passives don't). */
+export function ascCosts(tree: ParsedTree, k: string): boolean {
+  const n = tree.nodes.get(k);
+  return !!n && !n.mcOption && !n.free;
+}
+
+/** Ascendancy points spent. */
+export function ascPoints(set: Iterable<string>, tree: ParsedTree): number {
   let n = 0;
-  set.forEach((k) => {
-    if (!tree.nodes.get(k)?.mcOption) n++;
-  });
+  for (const k of set) if (ascCosts(tree, k)) n++;
   return n;
+}
+
+/**
+ * The weapon set a Weapon Mastery click goes to: the brush's set, else the
+ * first set without a mastery. Null when every set already has one.
+ */
+export function masterySet(
+  tree: ParsedTree,
+  st: Pick<BuildState, "mode" | "ascAlloc" | "ascTags">
+): SetTag | null {
+  const { sets } = weaponSetRules(tree, st);
+  if (st.mode !== 0) return sets.includes(st.mode) ? st.mode : null;
+  const used = new Set<SetTag>();
+  st.ascTags.forEach((t, k) => st.ascAlloc.has(k) && used.add(t));
+  return sets.find((t) => !used.has(t)) ?? null;
+}
+
+/** Mastery tags kept only for allocated masteries. */
+function keepTags(tags: Map<string, SetTag>, asc: Set<string>): Map<string, SetTag> {
+  let same = true;
+  tags.forEach((_t, k) => !asc.has(k) && (same = false));
+  if (same) return tags;
+  const out = new Map<string, SetTag>();
+  tags.forEach((t, k) => asc.has(k) && out.set(k, t));
+  return out;
 }
 
 export function previewAllocation(
   tree: ParsedTree,
-  st: Pick<BuildState, "selectedClass" | "selectedAsc" | "mode" | "alloc" | "ascAlloc">,
+  st: Pick<BuildState, "selectedClass" | "selectedAsc" | "mode" | "alloc" | "ascAlloc" | "ascTags">,
   node: TreeNode
 ): { keys: string[]; tag: Tag } | null {
   const adj = tree.adjacency;
@@ -116,8 +176,11 @@ export function previewAllocation(
     const sources = new Set<string>([start.key, ...st.ascAlloc]);
     const path = pathFrom(adj, sources, node.key, (k) => tree.nodes.get(k)?.ascendancyId === node.ascendancyId);
     if (!path) return null;
-    const addCost = path.reduce((n, k) => n + (tree.nodes.get(k)?.mcOption ? 0 : 1), 0);
-    if (ascPoints(st.ascAlloc, tree) + addCost > ASC_BUDGET) return null;
+    if (ascPoints(st.ascAlloc, tree) + ascPoints(path, tree) > ASC_BUDGET) return null;
+    if (node.weaponMastery) {
+      const t = masterySet(tree, st);
+      return t ? { keys: path, tag: t } : null;
+    }
     return { keys: path, tag: 0 };
   }
 
@@ -158,14 +221,29 @@ export function mainTreeRules(
 }
 
 /**
- * Whether a passive with an unlock constraint is available: its ascendancy is
- * selected and one of the unlocking ascendancy passives is allocated.
+ * Whether a passive with an unlock constraint is available (as in Path of
+ * Building, every listed passive must be allocated):
+ * - ascendancy-revealed passives (Oracle's The Unseen Path) need that
+ *   ascendancy and its unlocking passives;
+ * - main-tree capstones need their notables allocated as shared passives or
+ *   on the same weapon set (`tag`, by default the current brush).
  * Passives without a constraint are always available.
  */
-export function isUnlocked(node: TreeNode, st: Pick<BuildState, "selectedAsc" | "ascAlloc">): boolean {
+export function isUnlocked(
+  node: TreeNode,
+  st: Pick<BuildState, "selectedAsc" | "ascAlloc"> & Partial<Pick<BuildState, "alloc" | "mode">>,
+  tag: Tag = st.mode ?? 0
+): boolean {
   const u = node.unlock;
-  if (!u) return true;
-  return st.selectedAsc === u.ascendancy && u.nodes.some((k) => st.ascAlloc.has(k));
+  if (u && !(st.selectedAsc === u.ascendancy && u.nodes.every((k) => st.ascAlloc.has(k)))) return false;
+  const r = node.requires;
+  if (r && st.alloc) {
+    for (const k of r.nodes) {
+      const t = st.alloc.get(k);
+      if (t === undefined || (t !== 0 && t !== tag)) return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -195,15 +273,16 @@ export function previewRemoval(
   next.delete(node.key);
   const kept = supported(adj, next, sk);
   const keys = [...st.alloc.keys()].filter((k) => !kept.has(k));
-  return { keys, points: keys.length };
+  // Set passives below the fullest set's count free no regular points.
+  return { keys, points: mainCost(st.alloc) - mainCost(kept) };
 }
 
 export function buildReducer(s: BuildState, a: BuildAction): BuildState {
   switch (a.type) {
     case "selectClass":
-      return { ...s, selectedClass: a.idx, selectedAsc: null, mode: 0, alloc: new Map(), ascAlloc: new Set() };
+      return { ...s, selectedClass: a.idx, selectedAsc: null, mode: 0, alloc: new Map(), ascAlloc: new Set(), ascTags: new Map() };
     case "selectAsc":
-      return { ...s, selectedAsc: a.id, ascAlloc: new Set() };
+      return { ...s, selectedAsc: a.id, ascAlloc: new Set(), ascTags: new Map() };
     case "setMode":
       return { ...s, mode: a.mode };
     case "setBudget":
@@ -218,8 +297,9 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
       return { ...s, alloc: next };
     }
     case "pruneLocked": {
-      // Drop passives whose unlock (e.g. Oracle's The Unseen Path) is gone,
-      // and anything that only connected through them.
+      // Drop passives whose unlock (e.g. Oracle's The Unseen Path, or a
+      // capstone's notables) is gone, and anything that only connected
+      // through them.
       const sk = s.selectedClass != null ? a.tree.classStart.get(s.selectedClass)?.key ?? null : null;
       if (!sk) return s;
       // Same for weapon set III passives once Manifold Master is gone.
@@ -228,7 +308,7 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
       let changed = false;
       for (const [k, t] of s.alloc) {
         const n = a.tree.nodes.get(k);
-        if ((n && !isUnlocked(n, s)) || (t === 3 && !third)) {
+        if ((n && !isUnlocked(n, s, t)) || (t === 3 && !third)) {
           next.delete(k);
           changed = true;
         }
@@ -238,7 +318,12 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
       return { ...s, mode, alloc: changed ? supported(a.tree.adjacency, next, sk) : s.alloc };
     }
     case "clear":
-      return { ...s, alloc: new Map(), ascAlloc: new Set() };
+      return { ...s, alloc: new Map(), ascAlloc: new Set(), ascTags: new Map(), granted: new Set() };
+    case "toggleGranted": {
+      const granted = new Set(s.granted);
+      if (!granted.delete(a.key)) granted.add(a.key);
+      return { ...s, granted };
+    }
     case "load":
       return {
         ...s,
@@ -247,6 +332,8 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
         mode: 0,
         alloc: a.alloc,
         ascAlloc: a.ascAlloc,
+        ascTags: keepTags(a.ascTags ?? new Map(), a.ascAlloc),
+        granted: a.granted ?? new Set(),
       };
     case "clickNode": {
       const { node, tree } = a;
@@ -255,22 +342,36 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
       // Ascendancy node → single-layer allocation within selected ascendancy.
       if (node.ascendancyId) {
         const ascId = node.ascendancyId;
-        if (s.selectedAsc !== ascId) return { ...s, selectedAsc: ascId, ascAlloc: new Set() };
+        if (s.selectedAsc !== ascId) return { ...s, selectedAsc: ascId, ascAlloc: new Set(), ascTags: new Map() };
         const start = tree.ascStart.get(ascId);
         if (!start || node.key === start.key) return s;
         const cur = s.ascAlloc;
         if (cur.has(node.key)) {
           const next = new Set(cur);
           next.delete(node.key);
-          return { ...s, ascAlloc: prunedSet(adj, next, start.key) };
+          const kept = prunedSet(adj, next, start.key);
+          return { ...s, ascAlloc: kept, ascTags: keepTags(s.ascTags, kept) };
         }
         const sources = new Set<string>([start.key, ...cur]);
         const path = pathFrom(adj, sources, node.key, (k) => tree.nodes.get(k)?.ascendancyId === ascId);
         if (!path) return s;
-        // multiple-choice options are free; only point-costing nodes hit the budget
-        const addCost = path.reduce((n, k) => n + (tree.nodes.get(k)?.mcOption ? 0 : 1), 0);
-        if (ascPoints(cur, tree) + addCost > ASC_BUDGET) return s;
+        // multiple-choice options and free passives don't hit the budget
+        if (ascPoints(cur, tree) + ascPoints(path, tree) > ASC_BUDGET) return s;
+        // A Weapon Mastery goes to one weapon set, replacing that set's mastery.
+        let ascTags = s.ascTags;
         const next = new Set(cur);
+        if (node.weaponMastery) {
+          const t = masterySet(tree, s);
+          if (!t) return s;
+          ascTags = new Map(s.ascTags);
+          for (const [k, kt] of s.ascTags) {
+            if (kt === t) {
+              ascTags.delete(k);
+              next.delete(k);
+            }
+          }
+          ascTags.set(node.key, t);
+        }
         path.forEach((k) => next.add(k));
         // enforce "pick one" per multiple-choice group for any option just added
         for (const k of path) {
@@ -281,7 +382,7 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
             if (other !== k && on?.mcOption && on.mcParent === n.mcParent) next.delete(other);
           }
         }
-        return { ...s, ascAlloc: next };
+        return { ...s, ascAlloc: next, ascTags: keepTags(ascTags, next) };
       }
 
       // Main-tree node.

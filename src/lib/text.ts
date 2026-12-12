@@ -16,3 +16,6 @@ export const KIND_LABEL: Record<NodeKind, string> = {
   ascStart: "Ascendancy Start",
   small: "Passive",
 };
+
+/** Distilled Emotion id → name: "PotentLiquidContempt" → "Potent Liquid Contempt". */
+export const emotionName = (id: string) => id.replace(/([a-z])([A-Z])/g, "$1 $2");

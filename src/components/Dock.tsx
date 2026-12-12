@@ -26,7 +26,7 @@ export default function Dock({
   );
 }
 
-export function Meter({ label, used, max, tone }: { label: string; used: number; max: number; tone?: string }) {
+export function Meter({ label, used, max, tone, note }: { label: string; used: number; max: number; tone?: string; note?: string }) {
   const pct = max > 0 ? Math.min(1, used / max) : 0;
   return (
     <div className={"meter" + (used > max ? " is-over" : "") + (tone ? ` meter--${tone}` : "")}>
@@ -40,6 +40,7 @@ export function Meter({ label, used, max, tone }: { label: string; used: number;
       <div className="meter__track" role="progressbar" aria-valuenow={used} aria-valuemax={max} aria-label={label}>
         <div className="meter__fill" style={{ width: `${pct * 100}%` }} />
       </div>
+      {note && <div className="meter__note">{note}</div>}
     </div>
   );
 }

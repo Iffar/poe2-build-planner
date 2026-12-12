@@ -3,7 +3,9 @@ import type { PreviewTag } from "../render/draw";
 /** Point cost shown in the tooltip for the hovered node. */
 export type CostInfo =
   // allocating it (and the path to it) costs `points`; `left` remains after
-  | { kind: "add"; points: number; left: number; asc: boolean; set?: 1 | 2 | 3 }
+  // (`passives` placed, when that differs: weapon set passives below the
+  // fullest set's count cost no point)
+  | { kind: "add"; points: number; left: number; asc: boolean; set?: 1 | 2 | 3; passives?: number }
   // unallocating it frees `points` (it plus everything cut off by it)
   | { kind: "remove"; points: number; asc: boolean }
   // route planner: dropping this target saves `points`

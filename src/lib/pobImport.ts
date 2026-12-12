@@ -382,5 +382,5 @@ export async function importPobString(pobString: string, tree: ParsedTree): Prom
     notes: {},
   };
 
-  return sanitizeSelection(tree, { selectedClass, selectedAsc, alloc, ascAlloc, doc, warnings });
+  return sanitizeSelection(tree, { selectedClass, selectedAsc, alloc, ascAlloc, ascTags: new Map(), granted: new Set(), doc, warnings });
 }
