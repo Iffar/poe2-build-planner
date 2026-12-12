@@ -78,7 +78,15 @@ for (const [id, g] of Object.entries(JSON.parse(repoeJson.toString()))) {
   tablesById.set(id.replace("/Gems/", "/Gem/"), g.crafting_types);
   if (!tablesByName.has(g.base_item.display_name)) tablesByName.set(g.base_item.display_name, g.crafting_types);
 }
-const tablesOf = (g) => tablesById.get(String(g.gameId).replace("/Gems/", "/Gem/")) ?? tablesByName.get(g.name) ?? [];
+// Gems newer than RePoE's export (e.g. 1.0's Sword and Dagger skills) fall back
+// to the weapon they need: a weapon's skills are cut at that weapon's table.
+const WEAPON_TABLES = ["Sword", "Dagger", "Bow", "Crossbow", "Spear", "Quarterstaff", "Mace", "Axe", "Flail"];
+const tablesOf = (g) => {
+  const t = tablesById.get(String(g.gameId).replace("/Gems/", "/Gem/")) ?? tablesByName.get(g.name);
+  if (t) return t;
+  if (!g.Tier || !g.weaponRequirements) return [];
+  return WEAPON_TABLES.filter((x) => new RegExp(`\\b${x}`).test(g.weaponRequirements));
+};
 
 // ---- a small Lua table reader (enough for PoB's generated data) -------------
 function parseLua(src, start = 0) {
