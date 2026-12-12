@@ -14,6 +14,9 @@ export interface RawNode {
   // 1.0: node only exists for an ascendancy after allocating one of `nodes`
   // (the Oracle's "The Unseen Path" reveals ~200 of these on the main tree)
   unlockConstraint?: { nodes?: number[]; ascendancy?: string };
+  // 1.0: "N Passive Skill Points become Weapon Set Skill Points"
+  weaponPassivePointsGranted?: number;
+  passivePointsGranted?: number;
   multipleChoiceParent?: number | string;
   ascendancyId?: string;
   classStartIndex?: number[];
@@ -133,6 +136,10 @@ export interface TreeNode {
   variants?: string[][];
   // Revealed only for an ascendancy, after allocating one of `nodes` in it.
   unlock?: { ascendancy: string; nodes: string[]; label: string };
+  // Points moved from the main budget to the weapon set budget (e.g. 6, 100).
+  weaponPoints?: number;
+  // "Gain an additional Weapon Set" (Master at Arms' Manifold Master)
+  extraWeaponSet?: boolean;
 }
 
 export interface TreeEdge {

@@ -29,7 +29,7 @@ const FRAME_ALLOCATED: Record<NodeKind, string | null> = {
 const ALLOC_EDGE = "#f1d6a0";
 const ALLOC_DOT = "#f4dca6";
 // weapon-set colours: Set I (red), Set II (green)
-const SET_COLOR: Record<1 | 2, string> = { 1: "#ec5a52", 2: "#54c46a" };
+const SET_COLOR: Record<1 | 2 | 3, string> = { 1: "#ec5a52", 2: "#54c46a", 3: "#4f8fe6" };
 // Planned route (not yet allocated) and "would be unallocated" preview.
 export const PLAN_COLOR = "#7cc4ef";
 const REMOVE_COLOR = "#b9ad98";
@@ -92,7 +92,7 @@ export interface RenderOpts {
   ascPrefixForClass: string | null;
   overrides: Map<string, NodeOverride> | null;
   allocated: Set<string>;
-  weaponTag: Map<string, 1 | 2>;
+  weaponTag: Map<string, 1 | 2 | 3>;
   ascOffset: { dx: number; dy: number } | null; // shifts the selected ascendancy to centre
   previewKeys: Set<string>; // path a hovered node would allocate
   previewEdges: Set<string> | null; // exact edges of that path, when known
@@ -105,11 +105,11 @@ export interface RenderOpts {
   time: number;
 }
 
-/** 0/1/2 = allocation path for that weapon-set layer; 3 = removal preview;
- *  4 = alternative planned route through the hovered node. */
-export type PreviewTag = 0 | 1 | 2 | 3 | 4;
+/** 0/1/2/3 = allocation path for that weapon-set layer; "remove" = removal
+ *  preview; "via" = alternative planned route through the hovered node. */
+export type PreviewTag = 0 | 1 | 2 | 3 | "remove" | "via";
 const TAG_COLOR = (t: PreviewTag) =>
-  t === 1 ? SET_COLOR[1] : t === 2 ? SET_COLOR[2] : t === 3 ? REMOVE_COLOR : t === 4 ? PLAN_COLOR : ALLOC_EDGE;
+  t === "remove" ? REMOVE_COLOR : t === "via" ? PLAN_COLOR : t === 0 ? ALLOC_EDGE : SET_COLOR[t];
 
 export function nodeWorldRadius(n: TreeNode): number {
   return DOT[n.kind].r * 1.4;
@@ -216,16 +216,16 @@ export function renderTree(
   // ---- connections: one Path2D per alpha bucket, stroked once ----------
   const hasAlloc = opts.allocated.size > 0;
   const hasPreview = opts.previewKeys.size > 0;
-  const removing = hasPreview && opts.previewTag === 3;
+  const removing = hasPreview && opts.previewTag === "remove";
   // An alternative route preview replaces the planned route while hovering.
-  const via = hasPreview && opts.previewTag === 4;
+  const via = hasPreview && opts.previewTag === "via";
   const hasPlan = !via && opts.planEdges.size > 0;
   const hasTargets = opts.planTargets.size > 0;
   const planPath = new Path2D();
   const planNodePath = new Path2D();
   const planTargetPath = new Path2D();
   const edgeBuckets = new Map<number, Path2D>();
-  const allocPaths: [Path2D, Path2D, Path2D] = [new Path2D(), new Path2D(), new Path2D()];
+  const allocPaths: [Path2D, Path2D, Path2D, Path2D] = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
   const previewPath = new Path2D();
   const previewNodePath = new Path2D();
   const addSeg = (
@@ -280,9 +280,13 @@ export function renderTree(
       continue;
     }
     if (hasAlloc && opts.allocated.has(e.fromKey) && opts.allocated.has(e.toKey)) {
-      const t = opts.weaponTag.get(e.toKey) ?? opts.weaponTag.get(e.fromKey) ?? 0;
-      addSeg(allocPaths[t], fx, fy, tx, ty, e.arc, odx, ody);
-      continue;
+      const ta = opts.weaponTag.get(e.fromKey);
+      const tb = opts.weaponTag.get(e.toKey);
+      // Two different weapon sets never connect through each other.
+      if (!(ta && tb && ta !== tb)) {
+        addSeg(allocPaths[tb ?? ta ?? 0], fx, fy, tx, ty, e.arc, odx, ody);
+        continue;
+      }
     }
     if (hasPlan && opts.planEdges.has(edgeId(e.fromKey, e.toKey))) {
       addSeg(planPath, fx, fy, tx, ty, e.arc, odx, ody);
@@ -327,6 +331,8 @@ export function renderTree(
     ctx.stroke(allocPaths[1]);
     ctx.strokeStyle = SET_COLOR[2];
     ctx.stroke(allocPaths[2]);
+    ctx.strokeStyle = SET_COLOR[3];
+    ctx.stroke(allocPaths[3]);
   }
   if (hasPlan) {
     // Planned route: a soft wide glow under a bright dashed line.

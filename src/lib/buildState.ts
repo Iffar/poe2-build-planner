@@ -2,11 +2,31 @@ import { reach, pathFrom, prunedSet } from "./allocation";
 import type { ParsedTree, TreeNode } from "../types";
 
 export const ASC_BUDGET = 8;
-export const SWAP_MAX = 25; // max swap passives PER weapon set (Set I and Set II each)
+export const SWAP_MAX = 25; // base weapon set points: max passives PER weapon set
 
 // Weapon-set tag on an allocated main-tree node: 0 = shared (gold),
-// 1 = Set I (red), 2 = Set II (green).
-export type Tag = 0 | 1 | 2;
+// 1 = Set I (red), 2 = Set II (green), 3 = Set III (blue; Master at Arms).
+export type Tag = 0 | 1 | 2 | 3;
+export type SetTag = 1 | 2 | 3;
+
+/**
+ * Weapon set point limits for the allocated ascendancy: the per-set cap
+ * (base plus points converted by nodes such as Witchhunter's Weapon Master)
+ * and whether a third weapon set exists (Master at Arms' Manifold Master).
+ */
+export function weaponSetRules(
+  tree: ParsedTree,
+  st: Pick<BuildState, "ascAlloc">
+): { cap: number; converted: number; sets: SetTag[] } {
+  let converted = 0;
+  let third = false;
+  st.ascAlloc.forEach((k) => {
+    const n = tree.nodes.get(k);
+    if (n?.weaponPoints) converted += n.weaponPoints;
+    if (n?.extraWeaponSet) third = true;
+  });
+  return { cap: SWAP_MAX + converted, converted, sets: third ? [1, 2, 3] : [1, 2] };
+}
 
 export interface BuildState {
   selectedClass: number | null;
@@ -31,7 +51,7 @@ export type BuildAction =
   | { type: "selectAsc"; id: string | null }
   | { type: "clickNode"; node: TreeNode; tree: ParsedTree }
   | { type: "setMode"; mode: Tag }
-  | { type: "allocateKeys"; keys: string[] }
+  | { type: "allocateKeys"; keys: string[]; tree: ParsedTree }
   | { type: "pruneLocked"; tree: ParsedTree }
   | { type: "setBudget"; n: number }
   | { type: "clear" }
@@ -59,9 +79,10 @@ function supported(adj: Map<string, string[]>, alloc: Map<string, Tag>, start: s
   const shared = reach(adj, start, (k) => tag(k) === 0);
   const set1 = reach(adj, start, (k) => shared.has(k) || tag(k) === 1);
   const set2 = reach(adj, start, (k) => shared.has(k) || tag(k) === 2);
+  const set3 = reach(adj, start, (k) => shared.has(k) || tag(k) === 3);
   const out = new Map<string, Tag>();
   for (const [k, t] of alloc) {
-    if (t === 0 ? shared.has(k) : t === 1 ? set1.has(k) : set2.has(k)) out.set(k, t);
+    if (t === 0 ? shared.has(k) : t === 1 ? set1.has(k) : t === 2 ? set2.has(k) : set3.has(k)) out.set(k, t);
   }
   return out;
 }
@@ -105,7 +126,7 @@ export function previewAllocation(
   const m = st.mode;
   const path = pathFrom(adj, rules.sources, node.key, rules.canTraverse);
   if (!path) return null;
-  if (m !== 0 && tagCount(st.alloc, m) + path.length > SWAP_MAX) return null;
+  if (m !== 0 && tagCount(st.alloc, m) + path.length > weaponSetRules(tree, st).cap) return null;
   return { keys: path, tag: m };
 }
 
@@ -191,7 +212,7 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
       // A planned route (already validated against the current brush).
       const m = s.mode;
       const add = a.keys.filter((k) => !s.alloc.has(k));
-      if (m !== 0 && tagCount(s.alloc, m) + add.length > SWAP_MAX) return s;
+      if (m !== 0 && tagCount(s.alloc, m) + add.length > weaponSetRules(a.tree, s).cap) return s;
       const next = new Map(s.alloc);
       add.forEach((k) => next.set(k, m));
       return { ...s, alloc: next };
@@ -201,16 +222,20 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
       // and anything that only connected through them.
       const sk = s.selectedClass != null ? a.tree.classStart.get(s.selectedClass)?.key ?? null : null;
       if (!sk) return s;
+      // Same for weapon set III passives once Manifold Master is gone.
+      const third = weaponSetRules(a.tree, s).sets.length === 3;
       const next = new Map(s.alloc);
       let changed = false;
-      for (const k of s.alloc.keys()) {
+      for (const [k, t] of s.alloc) {
         const n = a.tree.nodes.get(k);
-        if (n && !isUnlocked(n, s)) {
+        if ((n && !isUnlocked(n, s)) || (t === 3 && !third)) {
           next.delete(k);
           changed = true;
         }
       }
-      return changed ? { ...s, alloc: supported(a.tree.adjacency, next, sk) } : s;
+      const mode = s.mode === 3 && !third ? 0 : s.mode;
+      if (!changed && mode === s.mode) return s;
+      return { ...s, mode, alloc: changed ? supported(a.tree.adjacency, next, sk) : s.alloc };
     }
     case "clear":
       return { ...s, alloc: new Map(), ascAlloc: new Set() };
@@ -274,7 +299,7 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
       const rules = mainTreeRules(tree, s)!;
       const path = pathFrom(adj, rules.sources, node.key, rules.canTraverse);
       if (!path) return s;
-      if (m !== 0 && tagCount(s.alloc, m) + path.length > SWAP_MAX) return s;
+      if (m !== 0 && tagCount(s.alloc, m) + path.length > weaponSetRules(tree, s).cap) return s;
       const next = new Map(s.alloc);
       path.forEach((k) => next.set(k, m));
       return { ...s, alloc: next };

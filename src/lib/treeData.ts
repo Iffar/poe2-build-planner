@@ -150,6 +150,8 @@ export async function loadTree(version: string, onProgress?: ProgressFn): Promis
       mcOption: !!n.isMultipleChoiceOption,
       mcParent: n.multipleChoiceParent != null ? String(n.multipleChoiceParent) : undefined,
       variants: n.variantEffects?.map((v) => v.stats),
+      weaponPoints: n.weaponPassivePointsGranted || undefined,
+      extraWeaponSet: (n.stats ?? []).some((s) => /additional \[WeaponSets\|Weapon Set\]/.test(s)) || undefined,
       unlock:
         n.unlockConstraint?.ascendancy && n.unlockConstraint.nodes?.length
           ? {

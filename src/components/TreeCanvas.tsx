@@ -30,7 +30,7 @@ interface Props {
   ascPrefixForClass: string | null;
   overrides: Map<string, NodeOverride> | null;
   allocated: Set<string>;
-  weaponTag: Map<string, 1 | 2>;
+  weaponTag: Map<string, 1 | 2 | 3>;
   ascOffset: { dx: number; dy: number } | null;
   notedKeys: Set<string>;
   attrPicks: Map<string, number>;

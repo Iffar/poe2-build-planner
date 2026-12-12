@@ -187,7 +187,7 @@ export function parseBuildFile(text: string, tree: ParsedTree): ParsedBuild {
     const key = idToKey.get(id);
     if (!key) continue;
     if (tree.nodes.get(key)?.ascendancyId) ascAlloc.add(key);
-    else alloc.set(key, (ws === 1 || ws === 2 ? ws : 0) as Tag);
+    else alloc.set(key, (ws === 1 || ws === 2 || ws === 3 ? ws : 0) as Tag);
     if (typeof entry !== "string" && typeof entry.additional_text === "string") notes[key] = entry.additional_text;
   }
 
