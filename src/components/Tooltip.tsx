@@ -137,6 +137,7 @@ function CostLine({ cost }: { cost: CostInfo }) {
       return (
         <div className={"tooltip__cost" + (over ? " is-over" : "")}>
           <b>+{pts(cost.points)}</b>
+          {cost.passives != null && cost.passives !== cost.points && <span>{cost.passives} on the weapon set</span>}
           <span>
             {over
               ? `${-cost.left} over ${cost.asc ? "the ascendancy limit" : cost.set ? `weapon set ${["", "I", "II", "III"][cost.set]}'s limit` : "your budget"}`

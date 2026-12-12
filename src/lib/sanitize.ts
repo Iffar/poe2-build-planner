@@ -2,7 +2,7 @@
 // links (#b=…), imported .build files and PoB strings. Anything we can't map
 // onto the loaded tree is dropped so a crafted input can't crash rendering.
 import type { ParsedTree } from "../types";
-import type { Tag } from "./buildState";
+import type { SetTag, Tag } from "./buildState";
 import type { BuildInventorySlot, BuildSkill, BuildSupport, LevelInterval, PlannerDoc } from "./buildFile";
 
 /** Upper bound for any pasted/imported text (PoB strings, .build files). */
@@ -19,6 +19,8 @@ export interface LoadedSelection {
   selectedAsc: string | null;
   alloc: Map<string, Tag>;
   ascAlloc: Set<string>;
+  // weapon set of each allocated Master at Arms Weapon Mastery
+  ascTags?: Map<string, SetTag>;
 }
 
 /** Keep only a class, ascendancy and nodes that exist in `tree`. */
@@ -45,7 +47,25 @@ export function sanitizeSelection<T extends LoadedSelection>(tree: ParsedTree, s
     const n = tree.nodes.get(k);
     if (n && n.ascendancyId && n.ascendancyId === asc) ascAlloc.add(k);
   }
-  return { ...s, selectedClass: cls, selectedAsc: asc, alloc, ascAlloc };
+  // At most one Weapon Mastery per weapon set; untagged ones (e.g. from a
+  // PoB import) take the first free set, extra ones are dropped.
+  const ascTags = new Map<string, SetTag>();
+  const taken = new Set<number>();
+  for (const [k, t] of s.ascTags ?? []) {
+    if (ascAlloc.has(k) && tree.nodes.get(k)?.weaponMastery && (t === 1 || t === 2 || t === 3) && !taken.has(t)) {
+      ascTags.set(k, t);
+      taken.add(t);
+    }
+  }
+  for (const k of [...ascAlloc]) {
+    if (!tree.nodes.get(k)?.weaponMastery || ascTags.has(k)) continue;
+    const t = ([1, 2, 3] as const).find((x) => !taken.has(x));
+    if (t) {
+      ascTags.set(k, t);
+      taken.add(t);
+    } else ascAlloc.delete(k);
+  }
+  return { ...s, selectedClass: cls, selectedAsc: asc, alloc, ascAlloc, ascTags };
 }
 
 export function clampBudget(n: unknown, fallback: number): number {

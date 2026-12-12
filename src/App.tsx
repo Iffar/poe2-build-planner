@@ -11,6 +11,9 @@ import {
   mainTreeRules,
   isUnlocked,
   weaponSetRules,
+  mainCost,
+  setCountsOf,
+  ascPoints,
   previewAllocation,
   previewRemoval,
   type Tag,
@@ -99,7 +102,7 @@ export default function App() {
 
   // all selection + build-planner state in one reducer
   const [build, dispatch] = useReducer(buildReducer, initialBuild);
-  const { selectedClass, selectedAsc, mode, alloc, ascAlloc, baseBudget } = build;
+  const { selectedClass, selectedAsc, mode, alloc, ascAlloc, ascTags, baseBudget } = build;
   const attrPicks = useMemo(() => {
     const m = new Map<string, AttrPick>();
     for (const [k, a] of attrPicksRaw) if (alloc.has(k)) m.set(k, a);
@@ -123,8 +126,8 @@ export default function App() {
 
   // ---- share link: keep #b=… in the address bar in sync with the build ----
   const currentShare = useCallback(
-    (): SharedBuild => ({ version, selectedClass, selectedAsc, baseBudget, alloc, ascAlloc, attrPicks }),
-    [version, selectedClass, selectedAsc, baseBudget, alloc, ascAlloc, attrPicks]
+    (): SharedBuild => ({ version, selectedClass, selectedAsc, baseBudget, alloc, ascAlloc, attrPicks, ascTags }),
+    [version, selectedClass, selectedAsc, baseBudget, alloc, ascAlloc, attrPicks, ascTags]
   );
   useEffect(() => {
     if (!hashRestored.current) return;
@@ -186,6 +189,7 @@ export default function App() {
           selectedAsc: shared.selectedAsc,
           alloc: shared.alloc,
           ascAlloc: shared.ascAlloc,
+          ascTags: shared.ascTags,
         });
         const picks = new Map<string, AttrPick>();
         const pt = shared.version === "1.0" ? t05 : t04;
@@ -448,17 +452,18 @@ export default function App() {
   const onExport = useCallback(() => {
     const t = trees.current?.[version];
     if (!t) return;
-    downloadBuild(exportBuild(t, alloc, ascAlloc, selectedAsc, doc));
-  }, [version, alloc, ascAlloc, selectedAsc, doc]);
+    downloadBuild(exportBuild(t, alloc, ascAlloc, selectedAsc, doc, ascTags));
+  }, [version, alloc, ascAlloc, ascTags, selectedAsc, doc]);
 
   const applyParsedBuild = useCallback(
-    (parsed: { selectedClass: number | null; selectedAsc: string | null; alloc: Map<string, import("./lib/buildState").Tag>; ascAlloc: Set<string>; doc: PlannerDoc }, t: import("./types").ParsedTree) => {
+    (parsed: { selectedClass: number | null; selectedAsc: string | null; alloc: Map<string, import("./lib/buildState").Tag>; ascAlloc: Set<string>; ascTags?: Map<string, import("./lib/buildState").SetTag>; doc: PlannerDoc }, t: import("./types").ParsedTree) => {
       dispatch({
         type: "load",
         selectedClass: parsed.selectedClass,
         selectedAsc: parsed.selectedAsc,
         alloc: parsed.alloc,
         ascAlloc: parsed.ascAlloc,
+        ascTags: parsed.ascTags,
       });
       setDoc(parsed.doc);
       setAttrPicks(new Map());
@@ -535,8 +540,9 @@ export default function App() {
   const weaponTag = useMemo(() => {
     const m = new Map<string, 1 | 2 | 3>();
     alloc.forEach((t, k) => t !== 0 && m.set(k, t));
+    ascTags.forEach((t, k) => m.set(k, t)); // Master at Arms Weapon Masteries
     return m;
-  }, [alloc]);
+  }, [alloc, ascTags]);
 
   // The selected ascendancy is drawn in the empty centre of the tree, as in game.
   const ascOffset = useMemo(() => (tree && selectedAsc ? ascCentreOffset(tree, selectedAsc) : null), [tree, selectedAsc]);
@@ -553,26 +559,20 @@ export default function App() {
     return b;
   }, [tree, alloc, ascAlloc]);
 
-  // Passives on a weapon set spend weapon set points, not passive points.
-  const setCounts = useMemo(() => {
-    const c = [0, 0, 0];
-    alloc.forEach((t) => t !== 0 && c[t - 1]++);
-    return c as readonly number[];
-  }, [alloc]);
-  const mainUsed = alloc.size - setCounts[0] - setCounts[1] - setCounts[2];
-  // Weapon set point cap (raised by e.g. Witchhunter's Weapon Master, which
-  // moves passive points over) and a third set from Master at Arms.
+  // A weapon set point holds a different passive in each set, so the main
+  // budget pays for shared passives plus the fullest set only.
+  const setCounts = useMemo(() => setCountsOf(alloc) as readonly number[], [alloc]);
+  const mainUsed = useMemo(() => mainCost(alloc), [alloc]);
+  const fullestSet = Math.max(...setCounts);
+  // How many passives each set can hold (raised by Witchhunter's Weapon
+  // Master and Master at Arms' Manifold Master) and a third set from the latter.
   const wsRules = useMemo(() => (tree ? weaponSetRules(tree, { ascAlloc }) : { cap: SWAP_MAX, converted: 0, sets: [1, 2] as const }), [tree, ascAlloc]);
-  const mainMax = Math.max(0, baseBudget + bonus - wsRules.converted);
+  const mainMax = Math.max(0, baseBudget + bonus);
+  // Main-budget cost of adding n passives with the current brush.
+  const mainDelta = (n: number) => (mode === 0 ? n : Math.max(0, setCounts[mode - 1] + n - fullestSet));
 
-  const ascUsed = useMemo(() => {
-    if (!tree) return 0;
-    let n = 0;
-    ascAlloc.forEach((k) => {
-      if (!tree.nodes.get(k)?.mcOption) n++; // multiple-choice options are free
-    });
-    return n;
-  }, [tree, ascAlloc]);
+  // multiple-choice options and free passives cost no ascendancy point
+  const ascUsed = useMemo(() => (tree ? ascPoints(ascAlloc, tree) : 0), [tree, ascAlloc]);
 
   // allocated notables / keystones that can carry a note (asc flag for tabs)
   const notesNodes = useMemo(() => {
@@ -641,13 +641,14 @@ export default function App() {
     }
     return {
       cost,
-      left: budgetLeft - cost,
+      left: budgetLeft - mainDelta(cost),
       sequential: route.sequential,
       perTarget: route.perTarget,
       unreachable: route.unreachable,
       blockedBySet,
     };
-  }, [route, budgetLeft, mode, setCounts]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route, budgetLeft, mode, setCounts, wsRules]);
 
   const allocateRoute = useCallback(() => {
     if (!route || !route.main.keys.length) return;
@@ -662,7 +663,7 @@ export default function App() {
   const describeHover = useCallback(
     (node: TreeNode): HoverInfo | null => {
       if (!tree) return null;
-      const st = { selectedClass, selectedAsc, mode, alloc, ascAlloc };
+      const st = { selectedClass, selectedAsc, mode, alloc, ascAlloc, ascTags };
       // With route targets set, any free passive shows the route to all of
       // them forced through it, compared with the cheapest route.
       const hasTargets = !!route && route.targets.size > 0;
@@ -698,16 +699,23 @@ export default function App() {
       const add = previewAllocation(tree, st, node);
       if (!add) return null;
       if (node.ascendancyId) {
-        const points = add.keys.reduce((n, k) => n + (tree.nodes.get(k)?.mcOption ? 0 : 1), 0);
+        const points = ascPoints(add.keys, tree);
         return { keys: add.keys, tag: add.tag, cost: { kind: "add", points, left: ASC_BUDGET - ascUsed - points, asc: true } };
       }
-      const points = add.keys.length;
-      // Passives on a weapon set draw on that set's weapon set points.
-      const left = mode === 0 ? budgetLeft - points : wsRules.cap - setCounts[mode - 1] - points;
-      return { keys: add.keys, tag: add.tag, cost: { kind: "add", points, left, asc: false, set: mode || undefined } };
+      // On a weapon set, a passive is limited by the set's size and costs a
+      // regular point only once the set is the fullest one.
+      const points = mainDelta(add.keys.length);
+      const mainLeft = budgetLeft - points;
+      const setLeft = mode === 0 ? Infinity : wsRules.cap - setCounts[mode - 1] - add.keys.length;
+      const bySet = setLeft < mainLeft;
+      return {
+        keys: add.keys,
+        tag: add.tag,
+        cost: { kind: "add", points, left: bySet ? setLeft : mainLeft, asc: false, set: bySet ? mode || undefined : undefined, passives: add.keys.length },
+      };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tree, selectedClass, selectedAsc, mode, alloc, ascAlloc, planning, planTargets, route, budgetLeft, ascUsed, wsRules, setCounts]
+    [tree, selectedClass, selectedAsc, mode, alloc, ascAlloc, ascTags, planning, planTargets, route, budgetLeft, ascUsed, wsRules, setCounts]
   );
 
   const planTargetNodes = useMemo(
@@ -833,7 +841,14 @@ export default function App() {
             {(setCounts.some((n) => n > 0) || wsRules.converted > 0 || wsRules.sets.length === 3) && (
               <div className={"codex__sets" + (wsRules.sets.length === 3 ? " codex__sets--3" : "")}>
                 {wsRules.sets.map((n) => (
-                  <Meter key={n} label={wsRules.sets.length === 3 ? `Set ${ROMAN[n]}` : `Weapon set ${ROMAN[n]}`} used={setCounts[n - 1]} max={wsRules.cap} tone={`set${n}`} />
+                  <Meter
+                    key={n}
+                    label={wsRules.sets.length === 3 ? `Set ${ROMAN[n]}` : `Weapon set ${ROMAN[n]}`}
+                    used={setCounts[n - 1]}
+                    max={wsRules.cap}
+                    tone={`set${n}`}
+                    note={setCounts[n - 1] < fullestSet ? `${fullestSet - setCounts[n - 1]} at no point cost` : undefined}
+                  />
                 ))}
               </div>
             )}
@@ -890,11 +905,12 @@ export default function App() {
           overrides={activeOverrides}
           alloc={alloc}
           ascAlloc={ascAlloc}
+          ascTags={ascTags}
           attrPicks={attrPicks}
           setAttrPicks={setAttrPicks}
           inventory={doc.inventory}
           skills={doc.skills}
-          pointsSpent={mainUsed}
+          pointsSpent={Math.max(0, mainUsed - bonus)}
           settings={statSettings}
           setSettings={setStatSettings}
           weaponSets={wsRules.sets}

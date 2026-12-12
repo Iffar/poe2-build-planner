@@ -52,6 +52,12 @@ function PassivesPane(p: Props) {
               </button>
             ))}
           </div>
+          {p.mode !== 0 && (
+            <p className="pane__hint">
+              A weapon set passive costs a point only while that set is your fullest one: the same points hold different passives in
+              each set, up to the set's limit.
+            </p>
+          )}
 
           <div className="pane__row">
             <label className="inline-field">

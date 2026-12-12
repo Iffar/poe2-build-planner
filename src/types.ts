@@ -11,6 +11,9 @@ export interface RawNode {
   isJewelSocket?: boolean;
   isAscendancyStart?: boolean;
   isMultipleChoiceOption?: boolean;
+  // 1.0: ascendancy passive that costs no point (Smith's Masterwork,
+  // Sanguimancy, Sacred Unity, Master at Arms' Weapon Masteries)
+  isFree?: boolean;
   // 1.0: node only exists for an ascendancy after allocating one of `nodes`
   // (the Oracle's "The Unseen Path" reveals ~200 of these on the main tree)
   unlockConstraint?: { nodes?: number[]; ascendancy?: string };
@@ -136,7 +139,12 @@ export interface TreeNode {
   variants?: string[][];
   // Revealed only for an ascendancy, after allocating one of `nodes` in it.
   unlock?: { ascendancy: string; nodes: string[]; label: string };
-  // Points moved from the main budget to the weapon set budget (e.g. 6, 100).
+  // Ascendancy passive that costs no ascendancy point.
+  free?: boolean;
+  // Master at Arms' Weapon Mastery: free, one per weapon set, only active on it.
+  weaponMastery?: boolean;
+  // "N Passive Skill Points become Weapon Set Skill Points" (e.g. 6, 100):
+  // raises how many passives each weapon set can hold.
   weaponPoints?: number;
   // "Gain an additional Weapon Set" (Master at Arms' Manifold Master)
   extraWeaponSet?: boolean;

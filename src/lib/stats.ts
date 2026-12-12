@@ -256,6 +256,8 @@ export interface StatInput {
   overrides: Map<string, NodeOverride> | null;
   alloc: Map<string, Tag>;
   ascAlloc: Set<string>;
+  // Weapon set of each Master at Arms Weapon Mastery (only active on it).
+  ascTags?: Map<string, 1 | 2 | 3>;
   attrPicks: Map<string, AttrPick>;
   inventory: BuildInventorySlot[];
   skills: BuildSkill[];
@@ -265,7 +267,10 @@ export interface StatInput {
   pointsSpent: number;
 }
 
-/** Points come from 99 level-ups plus 24 from quests (123 total): the level a build of N points needs. */
+/**
+ * Points come from 99 level-ups plus 24 from quests (123 total): the level a
+ * build of N points needs. Pass the cost without points granted by passives.
+ */
 export const levelForPoints = (n: number) => Math.max(1, Math.min(100, n - 23));
 
 export function computeStats(inp: StatInput): StatSheet {
@@ -294,6 +299,8 @@ export function computeStats(inp: StatInput): StatSheet {
   }
   let nAsc = 0;
   for (const key of inp.ascAlloc) {
+    const ws = inp.ascTags?.get(key);
+    if (ws && ws !== st.weaponSet) continue;
     const n = tree.nodes.get(key);
     if (!n || !n.stats.length) continue;
     nAsc++;
