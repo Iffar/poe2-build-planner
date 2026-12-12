@@ -137,8 +137,11 @@ export interface TreeNode {
   mcParent?: string;
   // 1.0+: "choose one effect" alternatives (each entry is one option's stats)
   variants?: string[][];
-  // Revealed only for an ascendancy, after allocating one of `nodes` in it.
+  // Revealed only for an ascendancy, after allocating all of `nodes` in it.
   unlock?: { ascendancy: string; nodes: string[]; label: string };
+  // Main-tree capstone that can only be allocated once all of `nodes` are
+  // (e.g. Master of the Arena needs both Champion notables).
+  requires?: { nodes: string[]; label: string };
   // Ascendancy passive that costs no ascendancy point.
   free?: boolean;
   // Master at Arms' Weapon Mastery: free, one per weapon set, only active on it.

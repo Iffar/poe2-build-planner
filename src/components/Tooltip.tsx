@@ -47,6 +47,7 @@ export default function Tooltip({ node, x, y, diff, diffOn, override, className,
         {override ? ` · ${className} variant` : node.ascendancyId ? ` · ${node.ascendancyId}` : ""}
       </div>
       {node.unlock && <div className="tooltip__unseen">Only with {node.unlock.label}</div>}
+      {node.requires && <div className="tooltip__unseen">Requires {node.requires.label}</div>}
       {stats.map((s, i) =>
         cleanStat(s)
           .split("\n")

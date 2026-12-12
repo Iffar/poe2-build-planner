@@ -113,7 +113,7 @@ export default function App() {
   useEffect(() => {
     const t = trees.current?.[version];
     if (t) dispatch({ type: "pruneLocked", tree: t });
-  }, [version, selectedAsc, ascAlloc]);
+  }, [version, selectedAsc, ascAlloc, alloc]);
 
   // Route planner: target passives to reach as cheaply as possible (not saved
   // in the build). While `planning`, clicks add/remove targets.
@@ -342,7 +342,7 @@ export default function App() {
   // A route target must be an unallocated main-tree passive (not a class start).
   const canPlan = (t: ParsedTree, node: TreeNode) =>
     selectedClass != null &&
-    isUnlocked(node, { selectedAsc, ascAlloc }) &&
+    isUnlocked(node, { selectedAsc, ascAlloc, alloc, mode }) &&
     !node.ascendancyId &&
     node.kind !== "mastery" &&
     !alloc.has(node.key) &&
@@ -359,7 +359,7 @@ export default function App() {
       if (t && canPlan(t, node)) togglePlanTarget(node.key);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [version, selectedClass, selectedAsc, alloc, ascAlloc, togglePlanTarget]
+    [version, selectedClass, selectedAsc, alloc, ascAlloc, mode, togglePlanTarget]
   );
 
   const setMode = useCallback((m: Tag) => dispatch({ type: "setMode", mode: m }), []);

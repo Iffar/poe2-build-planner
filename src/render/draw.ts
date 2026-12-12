@@ -175,7 +175,7 @@ export function renderTree(
   const unlockOpen = (n: TreeNode) =>
     !!n.unlock &&
     opts.selectedAsc === n.unlock.ascendancy &&
-    n.unlock.nodes.some((k) => opts.allocated.has(k));
+    n.unlock.nodes.every((k) => opts.allocated.has(k));
   const alphaFor = (n: TreeNode): number => {
     if (n.unlock && !unlockOpen(n)) return 0.4;
     if (dimAsc) {

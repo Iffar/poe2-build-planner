@@ -215,14 +215,29 @@ export function mainTreeRules(
 }
 
 /**
- * Whether a passive with an unlock constraint is available: its ascendancy is
- * selected and one of the unlocking ascendancy passives is allocated.
+ * Whether a passive with an unlock constraint is available (as in Path of
+ * Building, every listed passive must be allocated):
+ * - ascendancy-revealed passives (Oracle's The Unseen Path) need that
+ *   ascendancy and its unlocking passives;
+ * - main-tree capstones need their notables allocated as shared passives or
+ *   on the same weapon set (`tag`, by default the current brush).
  * Passives without a constraint are always available.
  */
-export function isUnlocked(node: TreeNode, st: Pick<BuildState, "selectedAsc" | "ascAlloc">): boolean {
+export function isUnlocked(
+  node: TreeNode,
+  st: Pick<BuildState, "selectedAsc" | "ascAlloc"> & Partial<Pick<BuildState, "alloc" | "mode">>,
+  tag: Tag = st.mode ?? 0
+): boolean {
   const u = node.unlock;
-  if (!u) return true;
-  return st.selectedAsc === u.ascendancy && u.nodes.some((k) => st.ascAlloc.has(k));
+  if (u && !(st.selectedAsc === u.ascendancy && u.nodes.every((k) => st.ascAlloc.has(k)))) return false;
+  const r = node.requires;
+  if (r && st.alloc) {
+    for (const k of r.nodes) {
+      const t = st.alloc.get(k);
+      if (t === undefined || (t !== 0 && t !== tag)) return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -276,8 +291,9 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
       return { ...s, alloc: next };
     }
     case "pruneLocked": {
-      // Drop passives whose unlock (e.g. Oracle's The Unseen Path) is gone,
-      // and anything that only connected through them.
+      // Drop passives whose unlock (e.g. Oracle's The Unseen Path, or a
+      // capstone's notables) is gone, and anything that only connected
+      // through them.
       const sk = s.selectedClass != null ? a.tree.classStart.get(s.selectedClass)?.key ?? null : null;
       if (!sk) return s;
       // Same for weapon set III passives once Manifold Master is gone.
@@ -286,7 +302,7 @@ export function buildReducer(s: BuildState, a: BuildAction): BuildState {
       let changed = false;
       for (const [k, t] of s.alloc) {
         const n = a.tree.nodes.get(k);
-        if ((n && !isUnlocked(n, s)) || (t === 3 && !third)) {
+        if ((n && !isUnlocked(n, s, t)) || (t === 3 && !third)) {
           next.delete(k);
           changed = true;
         }
