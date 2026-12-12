@@ -139,8 +139,8 @@ function CostLine({ cost }: { cost: CostInfo }) {
           <b>+{pts(cost.points)}</b>
           <span>
             {over
-              ? `${-cost.left} over ${cost.asc ? "the ascendancy limit" : "your budget"}`
-              : `${cost.left} left${cost.asc ? " for ascendancy" : ""}`}
+              ? `${-cost.left} over ${cost.asc ? "the ascendancy limit" : cost.set ? `weapon set ${["", "I", "II", "III"][cost.set]}'s limit` : "your budget"}`
+              : `${cost.left} left${cost.asc ? " for ascendancy" : cost.set ? ` in weapon set ${["", "I", "II", "III"][cost.set]}` : ""}`}
           </span>
         </div>
       );

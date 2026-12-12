@@ -38,7 +38,7 @@ export function sanitizeSelection<T extends LoadedSelection>(tree: ParsedTree, s
   const alloc = new Map<string, Tag>();
   for (const [k, tag] of s.alloc) {
     const n = tree.nodes.get(k);
-    if (n && !n.ascendancyId) alloc.set(k, (tag === 1 || tag === 2 ? tag : 0) as Tag);
+    if (n && !n.ascendancyId) alloc.set(k, (tag === 1 || tag === 2 || tag === 3 ? tag : 0) as Tag);
   }
   const ascAlloc = new Set<string>();
   for (const k of s.ascAlloc) {

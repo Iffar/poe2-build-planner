@@ -12,10 +12,12 @@ interface Props {
   hasClass: boolean;
   attrPicks: Map<string, AttrPick>;
   setAttrPicks: (m: Map<string, AttrPick>) => void;
+  weaponSets: readonly (1 | 2 | 3)[];
 }
 
 type OuterProps = Omit<StatInput, "itemDb" | "gemDb" | "settings"> & {
   settings: StatSettings;
+  weaponSets: readonly (1 | 2 | 3)[];
   setSettings: (s: StatSettings) => void;
   setAttrPicks: (m: Map<string, AttrPick>) => void;
 };
@@ -24,7 +26,9 @@ type OuterProps = Omit<StatInput, "itemDb" | "gemDb" | "settings"> & {
 function StatsStageOuter(p: OuterProps) {
   const itemDb = useItemDb();
   const gemDb = useGemDb();
-  const { tree, cls, overrides, alloc, ascAlloc, attrPicks, inventory, skills, settings, pointsSpent } = p;
+  const { tree, cls, overrides, alloc, ascAlloc, attrPicks, inventory, skills, pointsSpent } = p;
+  // Set III only exists with Master at Arms' Manifold Master.
+  const settings = p.weaponSets.includes(p.settings.weaponSet) ? p.settings : { ...p.settings, weaponSet: 1 as const };
   const sheet = useMemo(
     () => computeStats({ tree, cls, overrides, alloc, ascAlloc, attrPicks, inventory, skills, itemDb, gemDb, settings, pointsSpent }),
     [tree, cls, overrides, alloc, ascAlloc, attrPicks, inventory, skills, itemDb, gemDb, settings, pointsSpent]
@@ -38,6 +42,7 @@ function StatsStageOuter(p: OuterProps) {
       hasClass={cls != null}
       attrPicks={attrPicks}
       setAttrPicks={p.setAttrPicks}
+      weaponSets={p.weaponSets}
     />
   );
 }
@@ -91,7 +96,7 @@ function ResBar({ label, k, v, max }: { label: string; k: string; v: R; max: R }
   );
 }
 
-function StatsStage({ sheet, settings: st, setSettings, pointsSpent, hasClass, attrPicks, setAttrPicks }: Props) {
+function StatsStage({ sheet, settings: st, setSettings, pointsSpent, hasClass, attrPicks, setAttrPicks, weaponSets }: Props) {
   const [q, setQ] = useState("");
   const set = (p: Partial<StatSettings>) => setSettings({ ...st, ...p });
 
@@ -146,9 +151,9 @@ function StatsStage({ sheet, settings: st, setSettings, pointsSpent, hasClass, a
             />
           </label>
           <div className="seg seg--tight" role="radiogroup" aria-label="Weapon set">
-            {([1, 2] as const).map((n) => (
+            {weaponSets.map((n) => (
               <button key={n} role="radio" aria-checked={st.weaponSet === n} className={"seg__opt seg__opt--" + n + (st.weaponSet === n ? " is-on" : "")} onClick={() => set({ weaponSet: n })}>
-                Weapon set {n === 1 ? "I" : "II"}
+                Weapon set {["", "I", "II", "III"][n]}
               </button>
             ))}
           </div>
