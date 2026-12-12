@@ -14,6 +14,7 @@ interface Props {
   onChooseClass: () => void;
   search: ReactNode;
   route: ReactNode;
+  anoint: ReactNode;
 }
 
 const MODES: { m: Tag; label: string; hint: string }[] = [
@@ -52,6 +53,12 @@ function PassivesPane(p: Props) {
               </button>
             ))}
           </div>
+          {p.mode !== 0 && (
+            <p className="pane__hint">
+              A weapon set passive costs a point only while that set is your fullest one: the same points hold different passives in
+              each set, up to the set's limit.
+            </p>
+          )}
 
           <div className="pane__row">
             <label className="inline-field">
@@ -68,6 +75,10 @@ function PassivesPane(p: Props) {
           <button className="btn btn--quiet btn--small" onClick={p.onClearPassives} disabled={!p.canClear}>
             Unallocate all passives
           </button>
+
+          <h3 className="pane__heading">Anointed passives</h3>
+          <p className="pane__hint">An amulet anoint allocates a notable for free, without a connection.</p>
+          {p.anoint}
 
           <h3 className="pane__heading">Plan a route</h3>
           {p.route}

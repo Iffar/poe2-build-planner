@@ -99,7 +99,12 @@ function unlockLabel(raw: RawData, ascId: string, nodes: number[]): string {
   let asc = ascId;
   for (const c of raw.classes) for (const a of c.ascendancies) if (a && a.id === ascId && a.name) asc = a.name;
   const names = nodes.map((k) => raw.nodes[String(k)]?.name).filter(Boolean);
-  return names.length ? `${asc}: ${names.join(" or ")}` : asc;
+  return names.length ? `${asc}: ${andList(names as string[])}` : asc;
+}
+
+/** "A", "A and B", "A, B and C". */
+function andList(xs: string[]): string {
+  return xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 }
 
 export async function loadTree(version: string, onProgress?: ProgressFn): Promise<ParsedTree> {
@@ -148,6 +153,10 @@ export async function loadTree(version: string, onProgress?: ProgressFn): Promis
       y,
       grantedPassivePoints: n.grantedPassivePoints,
       mcOption: !!n.isMultipleChoiceOption,
+      free: n.isFree || undefined,
+      recipe: n.recipe?.length ? n.recipe : undefined,
+      itemOnly: n.isBlighted || undefined,
+      weaponMastery: (n.isFree && /^Weapon Mastery\b/.test(n.name ?? "")) || undefined,
       mcParent: n.multipleChoiceParent != null ? String(n.multipleChoiceParent) : undefined,
       variants: n.variantEffects?.map((v) => v.stats),
       weaponPoints: n.weaponPassivePointsGranted || undefined,
@@ -158,6 +167,14 @@ export async function loadTree(version: string, onProgress?: ProgressFn): Promis
               ascendancy: n.unlockConstraint.ascendancy,
               nodes: n.unlockConstraint.nodes.map(String),
               label: unlockLabel(raw, n.unlockConstraint.ascendancy, n.unlockConstraint.nodes),
+            }
+          : undefined,
+      requires:
+        !n.unlockConstraint?.ascendancy && !n.ascendancyId && n.unlockConstraint?.nodes?.length &&
+        n.unlockConstraint.nodes.every((k) => raw.nodes[String(k)])
+          ? {
+              nodes: n.unlockConstraint.nodes.map(String),
+              label: andList(n.unlockConstraint.nodes.map((k) => raw.nodes[String(k)].name ?? "?")),
             }
           : undefined,
     };

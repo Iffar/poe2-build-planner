@@ -256,6 +256,10 @@ export interface StatInput {
   overrides: Map<string, NodeOverride> | null;
   alloc: Map<string, Tag>;
   ascAlloc: Set<string>;
+  // Weapon set of each Master at Arms Weapon Mastery (only active on it).
+  ascTags?: Map<string, 1 | 2 | 3>;
+  // Passives allocated by items (anoints): active on every weapon set.
+  granted?: Set<string>;
   attrPicks: Map<string, AttrPick>;
   inventory: BuildInventorySlot[];
   skills: BuildSkill[];
@@ -265,7 +269,10 @@ export interface StatInput {
   pointsSpent: number;
 }
 
-/** Points come from 99 level-ups plus 24 from quests (123 total): the level a build of N points needs. */
+/**
+ * Points come from 99 level-ups plus 24 from quests (123 total): the level a
+ * build of N points needs. Pass the cost without points granted by passives.
+ */
 export const levelForPoints = (n: number) => Math.max(1, Math.min(100, n - 23));
 
 export function computeStats(inp: StatInput): StatSheet {
@@ -276,7 +283,9 @@ export function computeStats(inp: StatInput): StatSheet {
   let nPassive = 0;
   const picked: [number, number, number] = [0, 0, 0];
   const unpicked: string[] = [];
-  for (const [key, tag] of inp.alloc) {
+  const entries: [string, number][] = [...inp.alloc];
+  for (const k of inp.granted ?? []) if (!inp.alloc.has(k)) entries.push([k, 0]);
+  for (const [key, tag] of entries) {
     if (tag !== 0 && tag !== st.weaponSet) continue;
     const n = tree.nodes.get(key);
     if (!n) continue;
@@ -290,10 +299,13 @@ export function computeStats(inp: StatInput): StatSheet {
       picked[pk]++;
     } else if (isAnyAttrNode(n)) unpicked.push(key);
     nPassive++;
-    sources.push({ label: ov?.name || n.name || "Passive", kind: "passive", lines });
+    const byItem = inp.granted?.has(key) && !inp.alloc.has(key);
+    sources.push({ label: (ov?.name || n.name || "Passive") + (byItem ? " (anointed)" : ""), kind: "passive", lines });
   }
   let nAsc = 0;
   for (const key of inp.ascAlloc) {
+    const ws = inp.ascTags?.get(key);
+    if (ws && ws !== st.weaponSet) continue;
     const n = tree.nodes.get(key);
     if (!n || !n.stats.length) continue;
     nAsc++;

@@ -12,8 +12,13 @@
 //   optional: u16 attribute pick count, then per node: u16 skill id, u8 0/1/2
 //     (Str/Dex/Int for "+5 to any Attribute" passives). Older links end
 //     before it; older decoders ignore it.
+//   optional: u16 Weapon Mastery count, then per node: u16 skill id, u8 weapon
+//     set 1/2/3 (Master at Arms). Written after the attribute section, which
+//     is then always present (count 0 if empty).
+//   optional: u16 item-granted passive count (anoints), then u16 skill ids.
+//     Written after the Weapon Mastery section, which is then always present.
 // The whole thing is base64url-encoded.
-import type { Tag } from "./buildState";
+import type { SetTag, Tag } from "./buildState";
 
 const FORMAT = 1;
 export const TREE_VERSIONS = ["1.0", "0.5"] as const;
@@ -27,6 +32,8 @@ export interface SharedBuild {
   alloc: Map<string, Tag>;
   ascAlloc: Set<string>;
   attrPicks?: Map<string, AttrPick>;
+  ascTags?: Map<string, SetTag>;
+  granted?: Set<string>;
 }
 
 /** Str / Dex / Int chosen on a "+5 to any Attribute" passive. */
@@ -53,7 +60,12 @@ export function encodeBuild(b: SharedBuild): string {
   const main = [...b.alloc].filter(([k]) => /^\d+$/.test(k));
   const ascNodes = [...b.ascAlloc].filter((k) => /^\d+$/.test(k));
   const picks = [...(b.attrPicks ?? [])].filter(([k]) => /^\d+$/.test(k) && b.alloc.has(k));
-  const buf = new Uint8Array(4 + asc.length + 2 + 2 + main.length * 3 + 2 + ascNodes.length * 2 + (picks.length ? 2 + picks.length * 3 : 0));
+  const tags = [...(b.ascTags ?? [])].filter(([k]) => /^\d+$/.test(k) && b.ascAlloc.has(k));
+  const granted = [...(b.granted ?? [])].filter((k) => /^\d+$/.test(k));
+  const grantBytes = granted.length ? 2 + granted.length * 2 : 0;
+  const tagBytes = tags.length || grantBytes ? 2 + tags.length * 3 : 0;
+  const pickBytes = picks.length || tagBytes ? 2 + picks.length * 3 : 0;
+  const buf = new Uint8Array(4 + asc.length + 2 + 2 + main.length * 3 + 2 + ascNodes.length * 2 + pickBytes + tagBytes + grantBytes);
   const dv = new DataView(buf.buffer);
   let o = 0;
   dv.setUint8(o++, FORMAT);
@@ -71,11 +83,24 @@ export function encodeBuild(b: SharedBuild): string {
   for (const k of ascNodes) {
     dv.setUint16(o, parseInt(k, 10)); o += 2;
   }
-  if (picks.length) {
+  if (pickBytes) {
     dv.setUint16(o, picks.length); o += 2;
     for (const [k, a] of picks) {
       dv.setUint16(o, parseInt(k, 10)); o += 2;
       dv.setUint8(o++, a);
+    }
+  }
+  if (tagBytes) {
+    dv.setUint16(o, tags.length); o += 2;
+    for (const [k, t] of tags) {
+      dv.setUint16(o, parseInt(k, 10)); o += 2;
+      dv.setUint8(o++, t);
+    }
+  }
+  if (grantBytes) {
+    dv.setUint16(o, granted.length); o += 2;
+    for (const k of granted) {
+      dv.setUint16(o, parseInt(k, 10)); o += 2;
     }
   }
   return toB64Url(buf);
@@ -116,6 +141,22 @@ export function decodeBuild(code: string): SharedBuild | null {
         if (a <= 2 && alloc.has(id)) attrPicks.set(id, a as AttrPick);
       }
     }
+    const ascTags = new Map<string, SetTag>();
+    if (o + 2 <= buf.length) {
+      const c = dv.getUint16(o); o += 2;
+      for (let i = 0; i < c; i++) {
+        const id = String(dv.getUint16(o)); o += 2;
+        const t = dv.getUint8(o++);
+        if (t >= 1 && t <= 3 && ascAlloc.has(id)) ascTags.set(id, t as SetTag);
+      }
+    }
+    const granted = new Set<string>();
+    if (o + 2 <= buf.length) {
+      const c = dv.getUint16(o); o += 2;
+      for (let i = 0; i < c; i++) {
+        granted.add(String(dv.getUint16(o))); o += 2;
+      }
+    }
     return {
       version,
       selectedClass: cls === 0 ? null : cls - 1,
@@ -124,6 +165,8 @@ export function decodeBuild(code: string): SharedBuild | null {
       alloc,
       ascAlloc,
       attrPicks,
+      ascTags,
+      granted,
     };
   } catch {
     return null;

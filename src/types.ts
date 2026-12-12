@@ -11,6 +11,13 @@ export interface RawNode {
   isJewelSocket?: boolean;
   isAscendancyStart?: boolean;
   isMultipleChoiceOption?: boolean;
+  // 1.0: ascendancy passive that costs no point (Smith's Masterwork,
+  // Sanguimancy, Sacred Unity, Master at Arms' Weapon Masteries)
+  isFree?: boolean;
+  // 1.0: Distilled Emotions that anoint this notable onto an amulet
+  recipe?: string[];
+  // 1.0: notable only obtainable through an item ("Allocates ..."), not on the tree
+  isBlighted?: boolean;
   // 1.0: node only exists for an ascendancy after allocating one of `nodes`
   // (the Oracle's "The Unseen Path" reveals ~200 of these on the main tree)
   unlockConstraint?: { nodes?: number[]; ascendancy?: string };
@@ -134,9 +141,22 @@ export interface TreeNode {
   mcParent?: string;
   // 1.0+: "choose one effect" alternatives (each entry is one option's stats)
   variants?: string[][];
-  // Revealed only for an ascendancy, after allocating one of `nodes` in it.
+  // Revealed only for an ascendancy, after allocating all of `nodes` in it.
   unlock?: { ascendancy: string; nodes: string[]; label: string };
-  // Points moved from the main budget to the weapon set budget (e.g. 6, 100).
+  // Main-tree capstone that can only be allocated once all of `nodes` are
+  // (e.g. Master of the Arena needs both Champion notables).
+  requires?: { nodes: string[]; label: string };
+  // Ascendancy passive that costs no ascendancy point.
+  free?: boolean;
+  // Distilled Emotions that anoint this notable (amulet "Allocates ..."):
+  // allocated for free, without a connection.
+  recipe?: string[];
+  // Only obtainable through an item, never by spending a point.
+  itemOnly?: boolean;
+  // Master at Arms' Weapon Mastery: free, one per weapon set, only active on it.
+  weaponMastery?: boolean;
+  // "N Passive Skill Points become Weapon Set Skill Points" (e.g. 6, 100):
+  // raises how many passives each weapon set can hold.
   weaponPoints?: number;
   // "Gain an additional Weapon Set" (Master at Arms' Manifold Master)
   extraWeaponSet?: boolean;

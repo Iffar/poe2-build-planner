@@ -2,7 +2,7 @@
 // links (#b=…), imported .build files and PoB strings. Anything we can't map
 // onto the loaded tree is dropped so a crafted input can't crash rendering.
 import type { ParsedTree } from "../types";
-import type { Tag } from "./buildState";
+import type { SetTag, Tag } from "./buildState";
 import type { BuildInventorySlot, BuildSkill, BuildSupport, LevelInterval, PlannerDoc } from "./buildFile";
 
 /** Upper bound for any pasted/imported text (PoB strings, .build files). */
@@ -13,12 +13,17 @@ export const MAX_INFLATED_BYTES = 16 * 1024 * 1024;
 const MAX_TEXT = 10_000;
 const MAX_LIST = 500;
 const MAX_BUDGET = 1000;
+const MAX_GRANTED = 20;
 
 export interface LoadedSelection {
   selectedClass: number | null;
   selectedAsc: string | null;
   alloc: Map<string, Tag>;
   ascAlloc: Set<string>;
+  // weapon set of each allocated Master at Arms Weapon Mastery
+  ascTags?: Map<string, SetTag>;
+  // passives allocated by items (anoints)
+  granted?: Set<string>;
 }
 
 /** Keep only a class, ascendancy and nodes that exist in `tree`. */
@@ -45,7 +50,31 @@ export function sanitizeSelection<T extends LoadedSelection>(tree: ParsedTree, s
     const n = tree.nodes.get(k);
     if (n && n.ascendancyId && n.ascendancyId === asc) ascAlloc.add(k);
   }
-  return { ...s, selectedClass: cls, selectedAsc: asc, alloc, ascAlloc };
+  // At most one Weapon Mastery per weapon set; untagged ones (e.g. from a
+  // PoB import) take the first free set, extra ones are dropped.
+  const ascTags = new Map<string, SetTag>();
+  const taken = new Set<number>();
+  for (const [k, t] of s.ascTags ?? []) {
+    if (ascAlloc.has(k) && tree.nodes.get(k)?.weaponMastery && (t === 1 || t === 2 || t === 3) && !taken.has(t)) {
+      ascTags.set(k, t);
+      taken.add(t);
+    }
+  }
+  for (const k of [...ascAlloc]) {
+    if (!tree.nodes.get(k)?.weaponMastery || ascTags.has(k)) continue;
+    const t = ([1, 2, 3] as const).find((x) => !taken.has(x));
+    if (t) {
+      ascTags.set(k, t);
+      taken.add(t);
+    } else ascAlloc.delete(k);
+  }
+  // Only anointable / item-only notables can be granted by items.
+  const granted = new Set<string>();
+  for (const k of s.granted ?? []) {
+    const n = tree.nodes.get(k);
+    if (n && !n.ascendancyId && (n.recipe || n.itemOnly) && granted.size < MAX_GRANTED) granted.add(k);
+  }
+  return { ...s, selectedClass: cls, selectedAsc: asc, alloc, ascAlloc, ascTags, granted };
 }
 
 export function clampBudget(n: unknown, fallback: number): number {
