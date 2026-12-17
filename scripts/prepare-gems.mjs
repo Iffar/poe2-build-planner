@@ -22,7 +22,7 @@ const PUB = join(APP, "public");
 const REPO = process.env.POB_REPO || "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2.git";
 // Pinned commit on PoB-PoE2's default branch (their release tags lag the
 // 1.0 data). Bump to pick up new gems/uniques.
-const REF = process.env.POB_REF || "bad4982d1ea62cfdaab8c7ddc50628cd16ce2f81";
+const REF = process.env.POB_REF || "01b8050f86f9bb5ec4680b0e27106b343ed95b48";
 const CACHE = join(APP, ".cache", "pob-poe2");
 const SPARSE = ["/src/Data/Gems.lua", "/src/Data/Skills/", "/src/Data/Uniques/", "/src/Data/Bases/"];
 
